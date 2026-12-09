@@ -6,10 +6,10 @@ import TidyCore
 @MainActor
 func runScan<Result: Sendable>(
     onProgress: @escaping @MainActor (ScanReporter.Snapshot) -> Void,
-    _ work: @escaping @Sendable (ScanReporter) -> Result
+    _ work: @escaping @Sendable (ScanReporter) async -> Result
 ) async -> Result {
     let reporter = ScanReporter()
-    let task = Task.detached(priority: .userInitiated) { work(reporter) }
+    let task = Task.detached(priority: .userInitiated) { await work(reporter) }
     let poller = Task {
         while !Task.isCancelled {
             onProgress(reporter.snapshot)
@@ -58,7 +58,7 @@ final class CleanupSession {
         progress = .init()
         let scan = kind.scan
         scanTask = Task {
-            let groups = await runScan(onProgress: { self.progress = $0 }) { scan(locations, $0) }
+            let groups = await runScan(onProgress: { self.progress = $0 }) { await scan(locations, $0) }
             guard !Task.isCancelled else { return }
             selection = Set(groups.flatMap(\.items).filter(\.isRecommended).map(\.url))
             withAnimation(.smooth) { phase = .review(groups) }

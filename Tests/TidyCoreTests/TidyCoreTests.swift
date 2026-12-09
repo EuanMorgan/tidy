@@ -125,12 +125,12 @@ final class FixtureHome {
         #expect(leftovers.map(\.isRecommended) == [false, true, true])
     }
 
-    @Test func spaceLensCountsEveryByteButOnlyKeepsLargeNodes() throws {
+    @Test func spaceLensCountsEveryByteButOnlyKeepsLargeNodes() async throws {
         let home = try FixtureHome()
         try home.file("Movies/big.mov", bytes: 2 * 1_048_576)
         for index in 0..<10 { try home.file("Notes/note\(index).txt", bytes: 4096) }
 
-        let map = SpaceLens.map(home.root, reporter: ScanReporter())
+        let map = await SpaceLens.map(home.root, reporter: ScanReporter())
 
         let movies = try #require(map.children.first)
         #expect(map.children.map(\.name) == ["Movies"])
@@ -141,7 +141,7 @@ final class FixtureHome {
 }
 
 @Suite struct SpaceLensTests {
-    @Test func anUnreadableFolderDoesNotBreakTheMap() throws {
+    @Test func anUnreadableFolderDoesNotBreakTheMap() async throws {
         let home = try FixtureHome()
         try home.file("Movies/big.mov", bytes: 2 * 1_048_576)
         try home.file("Locked/secret.bin", bytes: 2 * 1_048_576)
@@ -149,7 +149,7 @@ final class FixtureHome {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
 
-        let map = SpaceLens.map(home.root, reporter: ScanReporter())
+        let map = await SpaceLens.map(home.root, reporter: ScanReporter())
 
         #expect(map.url.path == home.root.path)
         #expect(map.children.map(\.name) == ["Movies"])
@@ -233,7 +233,7 @@ final class FixtureHome {
         try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-days * 86_400)], ofItemAtPath: url.path)
     }
 
-    @Test func findsWorktreesAndBuildFoldersAndTicksOnlyIdleCleanOnes() throws {
+    @Test func findsWorktreesAndBuildFoldersAndTicksOnlyIdleCleanOnes() async throws {
         let home = try FixtureHome()
         let repo = home.root.appending(path: "Dev/app")
         try home.file("Dev/app/package.json", bytes: 10)
@@ -253,7 +253,7 @@ final class FixtureHome {
         try backdate(repo.appending(path: ".git/index"), days: 60)
         try backdate(repo, days: 60)
 
-        let groups = DeveloperScanner.scan(home.locations, reporter: ScanReporter())
+        let groups = await DeveloperScanner.scan(home.locations, reporter: ScanReporter())
 
         #expect(groups.map(\.id) == ["worktrees", "node"])
         let worktrees = try #require(groups.first).items.sorted { $0.name < $1.name }

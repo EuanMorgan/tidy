@@ -20,7 +20,9 @@ final class SpaceLensModel {
         isScanning = true
         progress = .init()
         scanTask = Task {
-            let map = await runScan(onProgress: { self.progress = $0 }) { SpaceLens.map(url, reporter: $0) }
+            let map = await runScan(onProgress: { self.progress = $0 }) { reporter in
+                await SpaceLens.map(url, reporter: reporter)
+            }
             guard !Task.isCancelled else { return }
             root = map
             trail = [map]

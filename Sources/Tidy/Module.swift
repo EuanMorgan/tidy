@@ -81,7 +81,7 @@ enum Module: String, CaseIterable, Identifiable {
 
 /// How a cleanup module finds its items and what its main button says.
 struct CleanupKind: Sendable {
-    let scan: @Sendable (Locations, ScanReporter) -> [CleanupGroup]
+    let scan: @Sendable (Locations, ScanReporter) async -> [CleanupGroup]
     let scanLabel: String
     let actionLabel: String
     let doneLabel: String
@@ -110,7 +110,7 @@ struct CleanupKind: Sendable {
                         actionLabel: "Move to Trash", doneLabel: "Moved to Trash",
                         emptyMessage: "No duplicate files over 1 MB.")
         case .developer:
-            CleanupKind(scan: { DeveloperScanner.scan($0, reporter: $1) }, scanLabel: "Scan developer files", actionLabel: "Clean", doneLabel: "Cleaned",
+            CleanupKind(scan: { await DeveloperScanner.scan($0, reporter: $1) }, scanLabel: "Scan developer files", actionLabel: "Clean", doneLabel: "Cleaned",
                         emptyMessage: "No old worktrees, build folders or developer caches found.")
         case .dashboard, .uninstaller, .startup, .spaceLens:
             nil

@@ -44,13 +44,57 @@ public enum DeveloperScanner {
 
     static let idleDays: Double = 30
 
-    public static func scan(_ locations: Locations, reporter: ScanReporter, now: Date = .now) -> [CleanupGroup] {
-        let roots = existingRoots(locations)
-        var worktreeAdminDirs: Set<String> = []
-        var artifacts: [String: [CleanupItem]] = [:]
+    public static func scan(_ locations: Locations, reporter: ScanReporter, now: Date = .now) async -> [CleanupGroup] {
         let idleCutoff = now.addingTimeInterval(-idleDays * 86_400)
+        let (worktreeAdminDirs, candidates) = findCandidates(locations, reporter: reporter)
 
-        for root in roots {
+        // Sizing folders and asking git about each worktree is most of the work, so it runs on every core.
+        let worktrees = await concurrentCompactMap(worktreeAdminDirs.sorted()) {
+            worktreeItem(adminDir: URL(fileURLWithPath: $0), locations: locations, idleCutoff: idleCutoff, reporter: reporter)
+        }
+        let artifacts = await concurrentCompactMap(candidates) { candidate -> (String, CleanupItem)? in
+            reporter.visited(candidate.folder.path)
+            let size = FileWalker.allocatedSize(of: candidate.folder)
+            guard size > 0 else { return nil }
+            reporter.found(size)
+            let active = lastActivity(of: candidate.project)
+            return (candidate.groupID, CleanupItem(
+                url: candidate.folder, name: "\(candidate.project.lastPathComponent)/\(candidate.folder.lastPathComponent)", size: size, date: active,
+                note: candidate.project.path.replacingOccurrences(of: locations.home.path, with: "~"),
+                isRecommended: active < idleCutoff
+            ))
+        }
+
+        var groups: [CleanupGroup] = []
+        if !worktrees.isEmpty {
+            groups.append(CleanupGroup(
+                id: "worktrees", title: "Git worktrees",
+                summary: "Extra checkouts of your repos. Git removes a worktree only when it has no uncommitted changes.",
+                symbol: "arrow.triangle.branch", disposal: .removeGitWorktree, items: worktrees
+            ))
+        }
+        let artifactsByGroup = Dictionary(grouping: artifacts, by: \.0)
+        for group in artifactGroups {
+            guard let items = artifactsByGroup[group.id]?.map(\.1) else { continue }
+            groups.append(CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: items))
+        }
+        if locations.isRealHome, let simulators = unavailableSimulators(reporter: reporter) {
+            groups.append(simulators)
+        }
+        return groups + JunkScanner.scan(locations, categories: JunkScanner.developerCategories, reporter: reporter)
+    }
+
+    struct ArtifactCandidate: Sendable {
+        let groupID: String
+        let folder: URL
+        let project: URL
+    }
+
+    /// Walks the project folders once, noting worktree records and build folders without measuring them yet.
+    static func findCandidates(_ locations: Locations, reporter: ScanReporter) -> (worktreeAdminDirs: Set<String>, artifacts: [ArtifactCandidate]) {
+        var worktreeAdminDirs: Set<String> = []
+        var artifacts: [ArtifactCandidate] = []
+        for root in existingRoots(locations) {
             FileWalker.walk(root) { event in
                 guard case .enterDirectory(let entry) = event, entry.depth > 0 else {
                     if case .file(let entry) = event {
@@ -67,17 +111,7 @@ public enum DeveloperScanner {
                 let project = entry.url.deletingLastPathComponent()
                 if let rule = artifactRules.first(where: { $0.folderNames.contains(entry.name) }),
                    rule.markers.contains(where: { FileManager.default.fileExists(atPath: project.appending(path: $0).path) }) {
-                    reporter.visited(entry.path)
-                    let size = FileWalker.allocatedSize(of: entry.url)
-                    if size > 0 {
-                        reporter.found(size)
-                        let active = lastActivity(of: project)
-                        artifacts[rule.groupID, default: []].append(CleanupItem(
-                            url: entry.url, name: "\(project.lastPathComponent)/\(entry.name)", size: size, date: active,
-                            note: project.path.replacingOccurrences(of: locations.home.path, with: "~"),
-                            isRecommended: active < idleCutoff
-                        ))
-                    }
+                    artifacts.append(ArtifactCandidate(groupID: rule.groupID, folder: entry.url, project: project))
                     return .skipDescendants
                 }
                 // Hidden folders and dependency folders without a project file beside them hold nothing Tidy cleans.
@@ -85,24 +119,16 @@ public enum DeveloperScanner {
                 return .proceed
             }
         }
+        return (worktreeAdminDirs, artifacts)
+    }
 
-        var groups: [CleanupGroup] = []
-        let worktrees = worktreeAdminDirs.sorted().compactMap { worktreeItem(adminDir: URL(fileURLWithPath: $0), locations: locations, idleCutoff: idleCutoff, reporter: reporter) }
-        if !worktrees.isEmpty {
-            groups.append(CleanupGroup(
-                id: "worktrees", title: "Git worktrees",
-                summary: "Extra checkouts of your repos. Git removes a worktree only when it has no uncommitted changes.",
-                symbol: "arrow.triangle.branch", disposal: .removeGitWorktree, items: worktrees
-            ))
+    static func concurrentCompactMap<Input: Sendable, Output: Sendable>(_ inputs: [Input], _ transform: @escaping @Sendable (Input) -> Output?) async -> [Output] {
+        await withTaskGroup(of: Output?.self) { group in
+            for input in inputs { group.addTask { Task.isCancelled ? nil : transform(input) } }
+            var outputs: [Output] = []
+            for await output in group { if let output { outputs.append(output) } }
+            return outputs
         }
-        for group in artifactGroups {
-            guard let items = artifacts[group.id] else { continue }
-            groups.append(CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: items))
-        }
-        if locations.isRealHome, let simulators = unavailableSimulators(reporter: reporter) {
-            groups.append(simulators)
-        }
-        return groups + JunkScanner.scan(locations, categories: JunkScanner.developerCategories, reporter: reporter)
     }
 
     static func existingRoots(_ locations: Locations) -> [URL] {
