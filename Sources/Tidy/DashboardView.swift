@@ -107,7 +107,10 @@ private struct TidyUpCard: View {
                 }
             }
         }
-        .onChange(of: isReviewPhase) { if !isReviewPhase { isReviewing = false } }
+        .onChange(of: isReviewPhase) {
+            if !isReviewPhase { isReviewing = false }
+            if model.autoClean, isReviewPhase, !session.selection.isEmpty { session.clean(model.locations) }
+        }
     }
 
     private var isReviewPhase: Bool {
