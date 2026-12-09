@@ -77,10 +77,12 @@ public enum FileWalker {
         usage(of: url).size
     }
 
-    /// The space a file or folder takes and the newest change anywhere inside it.
+    /// The space a file or folder takes and the newest change anywhere inside it. The newest change is nil when part
+    /// of the folder couldn't be read, since the scheduled clean treats it as proof that nothing changed recently.
     public static func usage(of url: URL) -> (size: Int64, newest: Date?) {
-        if let folder = ParallelWalk<Void>(enter: { _, _ in () }).run(url.path, ()) {
-            return (folder.size, Date(timeIntervalSince1970: folder.newest))
+        let walk = ParallelWalk<Void>(enter: { _, _ in () })
+        if let folder = walk.run(url.path, ()) {
+            return (folder.size, walk.isComplete ? Date(timeIntervalSince1970: folder.newest) : nil)
         }
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return (0, nil) }

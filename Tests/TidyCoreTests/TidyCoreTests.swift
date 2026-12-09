@@ -588,6 +588,20 @@ final class FixtureHome {
         #expect(names == ["Library/Caches/com.acme.app", "Library/Logs/acme.log", "Dev/web/node_modules"])
     }
 
+    @Test func aCacheWithAFolderTidyCannotReadIsNeverCleanedOnItsOwn() async throws {
+        let home = try FixtureHome()
+        try home.file("Library/Caches/com.acme.app/data.bin")
+        try home.file("Library/Caches/com.acme.app/locked/today.bin")
+        try backdateTree(home.root.appending(path: "Library/Caches/com.acme.app"), days: 60)
+        let locked = home.root.appending(path: "Library/Caches/com.acme.app/locked")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        let groups = await Housekeeping.scan(home.locations, reporter: ScanReporter())
+
+        #expect(Housekeeping.automaticSelection(groups).isEmpty)
+    }
+
     @Test func cleansDailyOnlyWhenIdleAndPluggedIn() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let plenty: Int64 = 100_000_000_000

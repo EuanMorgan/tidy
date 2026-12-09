@@ -41,6 +41,10 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
     private var waiting: [Node] = []
     private var busy = 0
     private let stopped = Atomic(false)
+    private let missedAFolder = Atomic(false)
+
+    /// False when a folder couldn't be opened or the walk was cancelled, so the size and newest change are only a floor.
+    var isComplete: Bool { !missedAFolder.load(ordering: .relaxed) && !stopped.load(ordering: .relaxed) }
 
     init(enter: @escaping (Node, String) -> Folder?) {
         self.enter = enter
@@ -133,7 +137,10 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
 
     private func list(_ node: Node, _ buffer: UnsafeMutableRawPointer, _ subfolders: inout [Subfolder]) {
         let descriptor = open(node.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-        guard descriptor >= 0 else { return }
+        guard descriptor >= 0 else {
+            missedAFolder.store(true, ordering: .relaxed)
+            return
+        }
         defer { close(descriptor) }
 
         var request = attrlist()
