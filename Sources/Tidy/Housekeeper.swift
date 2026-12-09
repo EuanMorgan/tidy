@@ -100,19 +100,37 @@ final class Housekeeper {
     }
 }
 
+/// A plain launch agent in ~/Library/LaunchAgents. SMAppService pins its agent to the signature of the build that
+/// registered it, and an ad-hoc signature changes with every build, so after an update macOS killed Tidy at login.
 @MainActor
 enum LoginItem {
-    static let service = SMAppService.agent(plistName: "dev.tidy.Tidy.background.plist")
+    static let label = "dev.tidy.Tidy.login"
+    static var plist: URL { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/LaunchAgents/\(label).plist") }
 
-    static var isEnabled: Bool { service.status == .enabled }
-
-    @discardableResult
-    static func set(_ enabled: Bool) -> Bool {
-        do {
-            if enabled { try service.register() } else { try service.unregister() }
-            return true
-        } catch {
-            return false
+    /// Writes or removes the agent to match the setting, pointing at wherever this copy of Tidy now lives.
+    static func refresh() {
+        removeOldAgent()
+        let wanted = UserDefaults.standard.object(forKey: "startAtLogin") as? Bool ?? true
+        guard wanted, let executable = Bundle.main.executablePath else {
+            try? FileManager.default.removeItem(at: plist)
+            return
         }
+        let agent: [String: Any] = [
+            "Label": label,
+            "ProgramArguments": [executable, "-TidyBackground", "YES"],
+            "RunAtLoad": true,
+            "LimitLoadToSessionType": "Aqua",
+            "ProcessType": "Interactive",
+        ]
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: agent, format: .xml, options: 0),
+              (try? Data(contentsOf: plist)) != data else { return }
+        try? FileManager.default.createDirectory(at: plist.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: plist)
+    }
+
+    private static func removeOldAgent() {
+        guard !UserDefaults.standard.bool(forKey: "removedOldLoginAgent") else { return }
+        try? SMAppService.agent(plistName: "dev.tidy.Tidy.background.plist").unregister()
+        UserDefaults.standard.set(true, forKey: "removedOldLoginAgent")
     }
 }

@@ -34,22 +34,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-mkdir -p "$app/Contents/Library/LaunchAgents"
-cat > "$app/Contents/Library/LaunchAgents/dev.tidy.Tidy.background.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key><string>dev.tidy.Tidy.background</string>
-    <key>BundleProgram</key><string>Contents/MacOS/Tidy</string>
-    <key>ProgramArguments</key><array><string>Tidy</string><string>-TidyBackground</string><string>YES</string></array>
-    <key>RunAtLoad</key><true/>
-    <key>LimitLoadToSessionType</key><string>Aqua</string>
-    <key>ProcessType</key><string>Interactive</string>
-</dict>
-</plist>
-PLIST
-
 codesign --force --sign - "$app"
 echo "Built $app"
 

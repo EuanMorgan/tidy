@@ -21,9 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DistributedNotificationCenter.default().addObserver(forName: Self.openWindowRequest, object: nil, queue: .main) { [model] _ in
             MainActor.assumeIsolated { model.openMainWindow?() }
         }
-        if model.locations.isRealHome, !model.autoScan, !UserDefaults.standard.bool(forKey: "loginItemSetUp"), LoginItem.set(true) {
-            UserDefaults.standard.set(true, forKey: "loginItemSetUp")
-        }
+        if model.locations.isRealHome, !model.autoScan { LoginItem.refresh() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

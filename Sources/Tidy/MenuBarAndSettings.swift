@@ -182,7 +182,7 @@ struct SettingsView: View {
     @AppStorage("look") private var look: Look = .system
     @AppStorage("largeFileMinimumMB") private var largeFileMinimumMB = 100
     @AppStorage("menuBarExtras") private var extras = ""
-    @State private var startAtLogin = LoginItem.isEnabled
+    @AppStorage("startAtLogin") private var startAtLogin = true
 
     private var chosen: [MenuBarFigure] { MenuBarFigure.chosen(extras) }
 
@@ -216,7 +216,7 @@ struct SettingsView: View {
                 }
             }
             Toggle("Start Tidy when you log in", isOn: $startAtLogin)
-                .onChange(of: startAtLogin) { LoginItem.set(startAtLogin) }
+                .onChange(of: startAtLogin) { LoginItem.refresh() }
         }
         .formStyle(.grouped)
         .frame(width: 440)

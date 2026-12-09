@@ -602,6 +602,13 @@ final class FixtureHome {
         #expect(Housekeeping.automaticSelection(groups).isEmpty)
     }
 
+    @Test func aReadThatBlocksIsLeftBehindAndAQuickOneIsKept() async {
+        let blocked = await Housekeeping.unlessItBlocks(for: 0.2) { Thread.sleep(forTimeInterval: 3); return 1 }
+        let quick = await Housekeeping.unlessItBlocks(for: 2) { 2 }
+        #expect(blocked == nil)
+        #expect(quick == 2)
+    }
+
     @Test func cleansDailyOnlyWhenIdleAndPluggedIn() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let plenty: Int64 = 100_000_000_000
