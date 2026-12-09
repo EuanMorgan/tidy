@@ -52,7 +52,9 @@ public enum DeveloperScanner {
         let worktrees = await concurrentCompactMap(worktreeAdminDirs.sorted()) {
             worktreeItem(adminDir: URL(fileURLWithPath: $0), locations: locations, idleCutoff: idleCutoff, reporter: reporter)
         }
+        guard !Task.isCancelled else { return [] }
         let artifacts = await concurrentCompactMap(candidates) { candidate -> (String, CleanupItem)? in
+            guard isRebuildable(candidate, marker: candidate.marker) else { return nil }
             reporter.visited(candidate.folder.path)
             let size = FileWalker.allocatedSize(of: candidate.folder)
             guard size > 0 else { return nil }
@@ -69,7 +71,7 @@ public enum DeveloperScanner {
         if !worktrees.isEmpty {
             groups.append(CleanupGroup(
                 id: "worktrees", title: "Git worktrees",
-                summary: "Extra checkouts of your repos. Git removes a worktree only when it has no uncommitted changes.",
+                summary: "Extra checkouts of your repos. Tidy removes one only when nothing would be lost. One with ignored files such as .env goes to the Trash.",
                 symbol: "arrow.triangle.branch", disposal: .removeGitWorktree, items: worktrees
             ))
         }
@@ -78,6 +80,7 @@ public enum DeveloperScanner {
             guard let items = artifactsByGroup[group.id]?.map(\.1) else { continue }
             groups.append(CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: items))
         }
+        guard !Task.isCancelled else { return [] }
         if locations.isRealHome, let simulators = unavailableSimulators(reporter: reporter) {
             groups.append(simulators)
         }
@@ -88,6 +91,7 @@ public enum DeveloperScanner {
         let groupID: String
         let folder: URL
         let project: URL
+        let marker: String
     }
 
     /// Walks the project folders once, noting worktree records and build folders without measuring them yet.
@@ -110,8 +114,8 @@ public enum DeveloperScanner {
                 }
                 let project = entry.url.deletingLastPathComponent()
                 if let rule = artifactRules.first(where: { $0.folderNames.contains(entry.name) }),
-                   rule.markers.contains(where: { FileManager.default.fileExists(atPath: project.appending(path: $0).path) }) {
-                    artifacts.append(ArtifactCandidate(groupID: rule.groupID, folder: entry.url, project: project))
+                   let marker = rule.markers.first(where: { FileManager.default.fileExists(atPath: project.appending(path: $0).path) }) {
+                    artifacts.append(ArtifactCandidate(groupID: rule.groupID, folder: entry.url, project: project, marker: marker))
                     return .skipDescendants
                 }
                 // Hidden folders and dependency folders without a project file beside them hold nothing Tidy cleans.
@@ -150,49 +154,70 @@ public enum DeveloperScanner {
         return URL(fileURLWithPath: path, relativeTo: url.deletingLastPathComponent()).standardizedFileURL
     }
 
-    /// When the project was last worked on: the newest of the folder itself and its git index.
+    /// When the project was last worked on: the newest of its git index and its files near the top, skipping
+    /// build folders and hidden files. Editing a source file doesn't change the folder's own date, so files count.
     static func lastActivity(of project: URL) -> Date {
-        var candidates = [project.appending(path: ".git/index")]
-        if let admin = adminDir(forWorktreeGitFile: project.appending(path: ".git")) {
-            candidates.append(admin.appending(path: "index"))
+        var newest = [project.appending(path: ".git/index"), DeveloperScanner.adminDir(forWorktreeGitFile: project.appending(path: ".git"))?.appending(path: "index")]
+            .compactMap { $0.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } }
+            .max() ?? .distantPast
+        var visited = 0
+        FileWalker.walk(project) { event in
+            visited += 1
+            guard visited < 4000 else { return .skipDescendants }
+            switch event {
+            case .enterDirectory(let entry):
+                let skip = entry.depth > 0 && (entry.name.hasPrefix(".") || entry.depth > 3 || artifactRules.contains { $0.folderNames.contains(entry.name) })
+                return skip ? .skipDescendants : .proceed
+            case .file(let entry):
+                if !entry.name.hasPrefix(".") { newest = max(newest, entry.modified) }
+                return .proceed
+            case .exitDirectory:
+                return .proceed
+            }
         }
-        candidates.append(project)
-        return candidates.compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max() ?? .distantPast
+        return newest
     }
 
     static func worktreeItem(adminDir: URL, locations: Locations, idleCutoff: Date, reporter: ScanReporter) -> CleanupItem? {
-        let fm = FileManager.default
-        guard let gitdirText = try? String(contentsOf: adminDir.appending(path: "gitdir"), encoding: .utf8) else { return nil }
-        let worktree = URL(fileURLWithPath: gitdirText.trimmingCharacters(in: .whitespacesAndNewlines)).deletingLastPathComponent().standardizedFileURL
-        let repo = adminDir.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let label = "\(repo.lastPathComponent)/\(worktree.lastPathComponent)"
+        guard let record = WorktreeRecord.load(adminDir: adminDir) else { return nil }
+        let label = "\(record.repo.lastPathComponent)/\(record.checkout.lastPathComponent)"
+        let blockers = WorktreeSafety.blockers(record)
+        let notes = blockers.map(\.description)
 
-        guard fm.fileExists(atPath: worktree.path) else {
-            return CleanupItem(url: adminDir, name: label, size: 0, note: "Its folder is already gone. Tidy clears git's record of it.", isRecommended: true)
+        guard !record.isMissing else {
+            return CleanupItem(url: adminDir, name: label, size: 0, note: (["Its folder is gone. Tidy clears git's record of it"] + notes).joined(separator: ", "), isRecommended: false)
         }
-        reporter.visited(worktree.path)
-        // Read activity before asking git anything, since git can rewrite the index.
-        let active = lastActivity(of: worktree)
-        let head = (try? String(contentsOf: adminDir.appending(path: "HEAD"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let branch = head.hasPrefix("ref: refs/heads/") ? String(head.dropFirst("ref: refs/heads/".count)) : nil
-        let isLocked = fm.fileExists(atPath: adminDir.appending(path: "locked").path)
-        let status = try? Command.git(["--no-optional-locks", "-C", worktree.path, "status", "--porcelain"])
-        let isDirty = status.map { !$0.isEmpty } ?? true
+        reporter.visited(record.checkout.path)
+        let active = lastActivity(of: record.checkout)
+        let branch = record.branch
         let upstreamGone = branch.map { branch in
-            (try? Command.git(["-C", repo.path, "for-each-ref", "--format=%(upstream:track)", "refs/heads/\(branch)"]))?.contains("[gone]") ?? false
+            (try? Command.git(["-C", record.repo.path, "for-each-ref", "--format=%(upstream:track)", "refs/heads/\(branch)"]))?.contains("[gone]") ?? false
         } ?? false
-
-        var notes = [branch.map { "On \($0)" } ?? "Detached HEAD"]
-        if upstreamGone { notes.append("its branch was deleted on the remote") }
-        if isDirty { notes.append("has uncommitted changes, so git will keep it") }
-        if isLocked { notes.append("locked in git") }
-
-        let size = FileWalker.allocatedSize(of: worktree)
+        let size = FileWalker.allocatedSize(of: record.checkout)
         reporter.found(size)
         return CleanupItem(
-            url: worktree, name: label, size: size, date: active, note: notes.joined(separator: ", "),
-            isRecommended: !isDirty && !isLocked && (upstreamGone || active < idleCutoff)
+            url: record.checkout, name: label, size: size, date: active,
+            note: ([branch.map { "On \($0)" } ?? "Detached HEAD"] + (upstreamGone ? ["its branch was deleted on the remote"] : []) + notes).joined(separator: ", "),
+            isRecommended: blockers.isEmpty && (upstreamGone || active < idleCutoff)
         )
+    }
+
+    /// A build folder counts only when its project file is a real file beside it, it isn't a checkout itself,
+    /// and git tracks nothing inside it.
+    static func isRebuildable(_ candidate: ArtifactCandidate, marker: String) -> Bool {
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: candidate.project.appending(path: marker).path, isDirectory: &isDirectory), !isDirectory.boolValue,
+              !fm.fileExists(atPath: candidate.folder.appending(path: ".git").path) else { return false }
+        let tracked = try? Command.git(["--no-optional-locks", "-C", candidate.project.path, "ls-files", "--", candidate.folder.lastPathComponent])
+        return tracked?.isEmpty ?? true
+    }
+
+    static func unavailableSimulatorIDs() -> Set<String> {
+        guard let json = try? Command.run("/usr/bin/xcrun", ["simctl", "list", "devices", "--json"]),
+              let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let runtimes = root["devices"] as? [String: [[String: Any]]] else { return [] }
+        return Set(runtimes.values.flatMap { $0 }.filter { $0["isAvailable"] as? Bool == false }.compactMap { $0["udid"] as? String })
     }
 
     static func unavailableSimulators(reporter: ScanReporter) -> CleanupGroup? {
@@ -204,9 +229,9 @@ public enum DeveloperScanner {
             let folder = URL(fileURLWithPath: dataPath).deletingLastPathComponent()
             let size = FileWalker.allocatedSize(of: folder)
             reporter.found(size)
-            return CleanupItem(url: folder, name: name, size: size, note: device["availabilityError"] as? String, isRecommended: true)
+            return CleanupItem(url: folder, name: name, size: size, note: device["availabilityError"] as? String, isRecommended: false)
         }
         guard !items.isEmpty else { return nil }
-        return CleanupGroup(id: "simulators", title: "Unavailable simulators", summary: "Simulators for iOS versions no longer installed. They can't run.", symbol: "iphone", disposal: .deleteSimulator, items: items)
+        return CleanupGroup(id: "simulators", title: "Unavailable simulators", summary: "Simulators whose iOS version isn't installed. Their app data goes with them, so none are ticked.", symbol: "iphone", disposal: .deleteSimulator, items: items)
     }
 }

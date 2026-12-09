@@ -5,6 +5,11 @@ public struct DisposalReport: Sendable {
         public var id: URL { url }
         public let url: URL
         public let reason: String
+
+        public init(url: URL, reason: String) {
+            self.url = url
+            self.reason = reason
+        }
     }
 
     /// Bytes deleted outright, which are free straight away.
@@ -49,10 +54,17 @@ public struct Disposer: Sendable {
                     try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
                     report.trashedBytes += item.size
                 case .removeGitWorktree:
-                    try Self.removeWorktree(item.url)
-                    report.freedBytes += item.size
+                    switch try Self.removeWorktree(item.url) {
+                    case .delete: report.freedBytes += item.size
+                    case .moveToTrash: report.trashedBytes += item.size
+                    case .refuse: break
+                    }
                 case .deleteSimulator:
-                    try Command.run("/usr/bin/xcrun", ["simctl", "delete", item.url.lastPathComponent])
+                    let udid = item.url.lastPathComponent
+                    guard DeveloperScanner.unavailableSimulatorIDs().contains(udid) else {
+                        throw Command.Failure(message: "This simulator can run again, so Tidy left it alone.")
+                    }
+                    try Command.run("/usr/bin/xcrun", ["simctl", "delete", udid])
                     report.freedBytes += item.size
                 }
                 report.removed.append(item.url)
@@ -68,21 +80,30 @@ public struct Disposer: Sendable {
         return report
     }
 
-    /// A worktree whose folder is gone is listed by its record in `<repo>/.git/worktrees`, which `prune` clears.
-    private static func removeWorktree(_ url: URL) throws {
-        let path = url.path
-        if let marker = path.range(of: "/.git/worktrees/") {
-            try Command.git(["-C", String(path[..<marker.lowerBound]), "worktree", "prune"])
-            if FileManager.default.fileExists(atPath: path) {
-                throw Command.Failure(message: "Git kept this record. Run git worktree prune in the repo to see why.")
-            }
-            return
+    /// Checks the worktree again right before removing it, since it may have changed since the scan.
+    /// A worktree whose folder is gone is listed by its record in `<repo>/.git/worktrees`; removing it drops just that record.
+    private static func removeWorktree(_ url: URL) throws -> WorktreeRemoval {
+        let isRecord = url.path.contains("/.git/worktrees/")
+        guard let record = isRecord ? WorktreeRecord.load(adminDir: url) : WorktreeRecord.forCheckout(url) else {
+            throw Command.Failure(message: "Git doesn't list this folder as a worktree.")
         }
-        guard let admin = DeveloperScanner.adminDir(forWorktreeGitFile: url.appending(path: ".git")),
-              let marker = admin.path.range(of: "/.git/worktrees/") else {
-            throw Command.Failure(message: "This folder isn't a git worktree.")
+        let blockers = WorktreeSafety.blockers(record)
+        let removal = WorktreeSafety.removal(for: blockers)
+        if removal == .refuse {
+            throw Command.Failure(message: "Kept because it " + blockers.map(\.description).joined(separator: ", ") + ".")
         }
-        try Command.git(["-C", String(admin.path[..<marker.lowerBound]), "worktree", "remove", path])
+        if isRecord {
+            guard record.isMissing else { throw Command.Failure(message: "Its folder is back, so Tidy left the record alone.") }
+            try FileManager.default.removeItem(at: record.adminDir)
+            return .delete
+        }
+        if removal == .moveToTrash {
+            try FileManager.default.trashItem(at: record.checkout, resultingItemURL: nil)
+            try FileManager.default.removeItem(at: record.adminDir)
+            return .moveToTrash
+        }
+        try Command.git(["-C", record.repo.path, "worktree", "remove", record.checkout.path])
+        return .delete
     }
 
     private static func describe(_ error: Error) -> String {

@@ -33,6 +33,7 @@ public enum SpaceLens {
     /// Maps the top levels one folder per task, so a large home folder is read on every core,
     /// then hands each deeper folder to a single fts walk.
     static func mapInParallel(_ url: URL, device: dev_t, levelsLeft: Int, reporter: ScanReporter, minimumNodeSize: Int64, maximumChildren: Int) async -> FileNode {
+        guard !Task.isCancelled else { return FileNode(url: url, isDirectory: true, size: 0) }
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return FileNode(url: url, isDirectory: false, size: 0) }
         let size = Int64(info.st_blocks) * 512

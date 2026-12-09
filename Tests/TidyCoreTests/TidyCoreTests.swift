@@ -250,9 +250,11 @@ final class FixtureHome {
         try home.file(".t3/worktrees/app/dirty/scratch.txt")
         for name in ["old", "dirty"] {
             try backdate(repo.appending(path: ".git/worktrees/\(name)/index"), days: 60)
+            try backdate(home.root.appending(path: ".t3/worktrees/app/\(name)/package.json"), days: 60)
             try backdate(home.root.appending(path: ".t3/worktrees/app/\(name)"), days: 60)
         }
         try backdate(repo.appending(path: ".git/index"), days: 60)
+        try backdate(repo.appending(path: "package.json"), days: 60)
         try backdate(repo, days: 60)
 
         let groups = await DeveloperScanner.scan(home.locations, reporter: ScanReporter())
@@ -291,5 +293,127 @@ final class FixtureHome {
         let list = try Command.git(["-C", repo.path, "worktree", "list"])
         #expect(!list.contains("app-clean"))
         #expect(list.contains("app-dirty"))
+    }
+}
+
+@Suite struct WorktreeSafetyTests {
+    let fixture: FixtureHome
+    let repo: URL
+
+    init() throws {
+        fixture = try FixtureHome()
+        repo = fixture.root.appending(path: "Dev/app")
+        try fixture.file("Dev/app/README", bytes: 10)
+        try fixture.file("Dev/app/.gitignore", bytes: 0)
+        try "node_modules/\n.env\n".write(to: repo.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
+        try git("init", "-q", "-b", "main")
+        try git("add", "README", ".gitignore")
+        try git("commit", "-qm", "init")
+    }
+
+    @discardableResult
+    func git(_ arguments: String...) throws -> String {
+        try Command.git(["-c", "user.name=Tidy", "-c", "user.email=tidy@example.com", "-C", repo.path] + arguments)
+    }
+
+    func addWorktree(_ name: String, detached: Bool = false) throws -> URL {
+        let checkout = fixture.root.appending(path: "Dev/\(name)")
+        if detached { try git("worktree", "add", "-q", "--detach", checkout.path) } else { try git("worktree", "add", "-q", "-b", name, checkout.path) }
+        return checkout
+    }
+
+    func remove(_ url: URL) -> DisposalReport {
+        Disposer(locations: fixture.locations).dispose([CleanupItem(url: url, size: 1, isRecommended: true)], as: .removeGitWorktree)
+    }
+
+    @Test func rebuildableIgnoredFilesDoNotBlockRemoval() throws {
+        let checkout = try addWorktree("deps")
+        try fixture.file("Dev/deps/node_modules/pkg/index.js")
+
+        let report = remove(checkout)
+
+        #expect(report.removed == [checkout])
+        #expect(report.freedBytes == 1)
+        #expect(!FileManager.default.fileExists(atPath: checkout.path))
+    }
+
+    @Test func anIgnoredEnvFileIsNotTickedAndSaysItGoesToTheTrash() async throws {
+        _ = try addWorktree("secrets")
+        try fixture.file("Dev/secrets/.env", bytes: 20)
+
+        let item = try #require(await DeveloperScanner.scan(fixture.locations, reporter: ScanReporter()).first { $0.id == "worktrees" }?.items.first)
+
+        #expect(!item.isRecommended)
+        #expect(item.note?.contains("ignored files such as .env, so it goes to the Trash") == true)
+    }
+
+    @Test func keepsAWorktreeWhoseDetachedCommitIsOnNoBranch() throws {
+        let checkout = try addWorktree("experiment", detached: true)
+        try fixture.file("Dev/experiment/idea.txt", bytes: 10)
+        try Command.git(["-c", "user.name=Tidy", "-c", "user.email=tidy@example.com", "-C", checkout.path, "add", "idea.txt"])
+        try Command.git(["-c", "user.name=Tidy", "-c", "user.email=tidy@example.com", "-C", checkout.path, "commit", "-qm", "idea"])
+
+        let report = remove(checkout)
+
+        #expect(report.removed.isEmpty)
+        #expect(report.failures.first?.reason.contains("isn't on any branch or tag") == true)
+        #expect(FileManager.default.fileExists(atPath: checkout.appending(path: "idea.txt").path))
+    }
+
+    @Test func keepsAWorktreeWithAFileMarkedAssumeUnchanged() throws {
+        let checkout = try addWorktree("tweaks")
+        try Command.git(["-C", checkout.path, "update-index", "--assume-unchanged", "README"])
+        try "local edit".write(to: checkout.appending(path: "README"), atomically: true, encoding: .utf8)
+
+        let report = remove(checkout)
+
+        #expect(report.removed.isEmpty)
+        #expect(try String(contentsOf: checkout.appending(path: "README"), encoding: .utf8) == "local edit")
+    }
+
+    @Test func clearingOneStaleRecordLeavesTheOthers() throws {
+        let first = try addWorktree("gone-one")
+        let second = try addWorktree("gone-two")
+        try FileManager.default.removeItem(at: first)
+        try FileManager.default.removeItem(at: second)
+        let records = repo.appending(path: ".git/worktrees")
+
+        let report = remove(records.appending(path: "gone-one"))
+
+        #expect(report.removed.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: records.path) == ["gone-two"])
+    }
+}
+
+@Suite struct BuildFolderTests {
+    @Test func skipsFoldersThatHoldTrackedFilesOrHaveAFakeProjectFile() async throws {
+        let home = try FixtureHome()
+        let project = home.root.appending(path: "Dev/tool")
+        try home.file("Dev/tool/Cargo.toml", bytes: 10)
+        try home.file("Dev/tool/target/backup/important.db")
+        try Command.git(["-C", project.path, "init", "-q"])
+        try Command.git(["-C", project.path, "add", "Cargo.toml", "target"])
+        try home.file("Dev/odd/Cargo.toml/readme")
+        try home.file("Dev/odd/target/debug/odd")
+
+        let groups = await DeveloperScanner.scan(home.locations, reporter: ScanReporter())
+
+        #expect(!groups.contains { $0.id == "rust" })
+    }
+
+    @Test func aRecentlyEditedSourceFileKeepsBuildFoldersUnticked() async throws {
+        let home = try FixtureHome()
+        let project = home.root.appending(path: "Dev/web")
+        try home.file("Dev/web/package.json", bytes: 10)
+        try home.file("Dev/web/node_modules/pkg/index.js")
+        try home.file("Dev/web/src/app/main.ts", bytes: 10)
+        let old = Date.now.addingTimeInterval(-60 * 86_400)
+        for path in ["package.json", "src", "src/app", ""] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: project.appending(path: path).path)
+        }
+
+        let item = try #require(await DeveloperScanner.scan(home.locations, reporter: ScanReporter()).first { $0.id == "node" }?.items.first)
+
+        #expect(!item.isRecommended)
     }
 }
