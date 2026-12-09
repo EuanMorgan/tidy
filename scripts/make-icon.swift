@@ -27,8 +27,11 @@ func render(_ pixels: Int) -> Data {
             NSColor(srgbRed: 0.42, green: 0.26, blue: 0.85, alpha: 1),
         ])!.draw(in: shape, angle: -55)
 
+        NSGraphicsContext.current?.saveGraphicsState()
+        shape.addClip()
         NSGradient(colors: [NSColor.white.withAlphaComponent(0.28), NSColor.white.withAlphaComponent(0)])!
             .draw(in: NSBezierPath(ovalIn: NSRect(x: rect.minX - rect.width * 0.2, y: rect.midY, width: rect.width * 1.1, height: rect.height * 0.9)), angle: -90)
+        NSGraphicsContext.current?.restoreGraphicsState()
 
         let config = NSImage.SymbolConfiguration(pointSize: size * 0.42, weight: .semibold)
             .applying(.init(paletteColors: [.white]))
