@@ -27,6 +27,8 @@ public struct HealthReading: Sendable {
     public var thermalState: ProcessInfo.ThermalState = .nominal
 
     public var diskUsed: Int64 { diskTotal - diskFree }
+
+    public init() {}
 }
 
 /// Reads CPU, memory, disk, battery and uptime. CPU usage is measured between two calls, so keep one sampler and call it on a timer.

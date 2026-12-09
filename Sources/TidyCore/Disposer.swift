@@ -7,12 +7,18 @@ public struct DisposalReport: Sendable {
         public let reason: String
     }
 
+    /// Bytes deleted outright, which are free straight away.
     public var freedBytes: Int64 = 0
+    /// Bytes moved to the Trash, which stay in use until the Trash is emptied.
+    public var trashedBytes: Int64 = 0
     public var removed: [URL] = []
     public var failures: [Failure] = []
 
+    public init() {}
+
     public mutating func merge(_ other: DisposalReport) {
         freedBytes += other.freedBytes
+        trashedBytes += other.trashedBytes
         removed += other.removed
         failures += other.failures
     }
@@ -38,15 +44,18 @@ public struct Disposer: Sendable {
                 switch disposal {
                 case .delete:
                     try FileManager.default.removeItem(at: item.url)
+                    report.freedBytes += item.size
                 case .moveToTrash:
                     try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+                    report.trashedBytes += item.size
                 }
-                report.freedBytes += item.size
                 report.removed.append(item.url)
             } catch {
-                // A folder can be partly removed before an error, so count what actually went.
-                let remaining = FileManager.default.fileExists(atPath: item.url.path) ? FileWalker.allocatedSize(of: item.url) : 0
-                report.freedBytes += max(0, item.size - remaining)
+                // A folder can be partly deleted before an error, so count what actually went.
+                if disposal == .delete {
+                    let remaining = FileManager.default.fileExists(atPath: item.url.path) ? FileWalker.allocatedSize(of: item.url) : 0
+                    report.freedBytes += max(0, item.size - remaining)
+                }
                 report.failures.append(.init(url: item.url, reason: Self.describe(error)))
             }
         }
@@ -73,13 +82,13 @@ public struct Disposer: Sendable {
 public struct SafetyPolicy: Sendable {
     let locations: Locations
 
-    private static let protectedHomeFolders: Set<String> = [
+    private static let protectedHomeFolders: Set<String> = Set([
         "Applications", "Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", ".Trash",
         "Library/Application Support", "Library/Caches", "Library/Containers", "Library/Developer", "Library/Group Containers",
         "Library/LaunchAgents", "Library/Logs", "Library/Mail", "Library/Preferences", "Library/Mobile Documents",
         "Library/CloudStorage", "Library/Keychains", "Library/Developer/Xcode", "Library/Developer/Xcode/DerivedData",
         "Library/Developer/CoreSimulator",
-    ]
+    ].map { $0.lowercased() })
 
     public func refusal(for url: URL) -> String? {
         let path = url.standardizedFileURL.path
@@ -90,14 +99,25 @@ public struct SafetyPolicy: Sendable {
             return url.pathExtension == "app" ? nil : "Tidy only removes apps from the Applications folder."
         }
         let home = locations.home.path
-        guard path.hasPrefix(home + "/") else {
+        guard isInside(path, home) else {
             return "This is outside your home folder, so Tidy leaves it alone."
         }
-        let relative = String(path.dropFirst(home.count + 1)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // A symlinked folder on the way, such as ~/.npm pointing at another disk, must not lead the removal out of home.
+        let resolvedParent = url.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath().path
+        let resolvedHome = locations.home.resolvingSymlinksInPath().path
+        guard resolvedParent == resolvedHome || isInside(resolvedParent, resolvedHome) else {
+            return "This is reached through a link that leads outside your home folder, so Tidy leaves it alone."
+        }
+        // APFS is usually case-insensitive, so ~/library is the same folder as ~/Library.
+        let relative = String(path.dropFirst(home.count + 1)).trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
         if Self.protectedHomeFolders.contains(relative) {
             return "\(url.lastPathComponent) is a standard folder macOS relies on."
         }
         return nil
+    }
+
+    private func isInside(_ path: String, _ folder: String) -> Bool {
+        path.lowercased().hasPrefix(folder.lowercased() + "/")
     }
 
     private func isDirectChild(_ path: String, of folder: String) -> Bool {

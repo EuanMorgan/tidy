@@ -15,8 +15,8 @@ public enum DuplicateFinder {
 
         let candidates = bySize.values.filter { $0.count > 1 }
         let sets = candidates
-            .flatMap { split($0, by: { digest(of: $0.url, limit: 64 * 1024) }) }
-            .flatMap { split($0, by: { digest(of: $0.url, limit: nil) }) }
+            .flatMap { split($0, by: { digest(of: $0.url, limit: 64 * 1024, expectedSize: logicalSize($0)) }) }
+            .flatMap { split($0, by: { digest(of: $0.url, limit: nil, expectedSize: logicalSize($0)) }) }
 
         return sets
             .map { copies in
@@ -26,7 +26,7 @@ public enum DuplicateFinder {
                     CleanupItem(url: copy.url, name: copy.url.deletingLastPathComponent().path, size: copy.allocatedSize, date: copy.created, isRecommended: copy.path != keeper.path)
                 }
                 reporter.found(items.dropFirst().reduce(0) { $0 + $1.size })
-                return CleanupGroup(id: keeper.path, title: keeper.name, summary: "\(copies.count) copies", symbol: "doc.on.doc", disposal: .moveToTrash, items: items)
+                return CleanupGroup(id: keeper.path, title: keeper.name, summary: "\(copies.count) copies", symbol: "doc.on.doc", disposal: .moveToTrash, items: items, keepsOne: true)
             }
             .sorted { wastedSpace($0) > wastedSpace($1) }
     }
@@ -50,16 +50,18 @@ public enum DuplicateFinder {
         return groups.values.filter { $0.count > 1 }
     }
 
-    private static func digest(of url: URL, limit: Int?) -> Data? {
+    /// Returns nil when the read fails or comes up short, so two files that both failed part way never match.
+    private static func digest(of url: URL, limit: Int?, expectedSize: Int64) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256()
-        var remaining = limit ?? .max
-        while remaining > 0 {
+        let wanted = min(Int64(limit ?? .max), expectedSize)
+        var read: Int64 = 0
+        while read < wanted {
             if Task.isCancelled { return nil }
-            guard let chunk = try? handle.read(upToCount: min(1 << 20, remaining)), !chunk.isEmpty else { break }
+            guard let chunk = try? handle.read(upToCount: Int(min(1 << 20, wanted - read))), !chunk.isEmpty else { return nil }
             hasher.update(data: chunk)
-            remaining -= chunk.count
+            read += Int64(chunk.count)
         }
         return Data(hasher.finalize())
     }

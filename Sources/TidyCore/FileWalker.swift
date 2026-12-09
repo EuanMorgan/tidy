@@ -46,14 +46,15 @@ public enum FileWalker {
         var visited = 0
         while let node = fts_read(fts) {
             visited += 1
-            if visited % 2048 == 0, Task.isCancelled { return }
+            if visited % 256 == 0, Task.isCancelled { return }
             let entry = node.pointee
             switch Int32(entry.fts_info) {
             case FTS_D:
                 if visit(.enterDirectory(makeEntry(entry))) == .skipDescendants {
                     fts_set(fts, node, FTS_SKIP)
                 }
-            case FTS_DP:
+            case FTS_DP, FTS_DNR:
+                // An unreadable folder comes back as FTS_DNR after its FTS_D, in place of FTS_DP.
                 _ = visit(.exitDirectory(makeEntry(entry)))
             case FTS_F, FTS_SL, FTS_SLNONE, FTS_DEFAULT:
                 _ = visit(.file(makeEntry(entry)))

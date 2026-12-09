@@ -42,8 +42,18 @@ public enum AppCatalog {
         "Library/LaunchAgents", "Library/Application Scripts", "Library/Preferences/ByHost",
     ]
 
-    /// Matches by bundle identifier, which is unique to the app, and by exact app name in the folders apps name after themselves.
-    /// A name match alone is never used for a name shorter than four letters, so "Go" can't claim someone's "Go" folder.
+    static let idSuffixes = ["", ".plist", ".savedstate", ".binarycookies"]
+
+    /// ByHost preferences are named "<bundle id>.<hardware UUID>.plist".
+    static func isByHostPreference(_ name: String, id: String) -> Bool {
+        guard name.hasPrefix(id + "."), name.hasSuffix(".plist") else { return false }
+        let middle = name.dropFirst(id.count + 1).dropLast(".plist".count)
+        return !middle.isEmpty && !middle.contains(".")
+    }
+
+    /// Matches the exact bundle identifier, alone or with a known file suffix, so com.acme.Editor never claims
+    /// com.acme.Editor.Pro's files. A folder that only shares the app's name is listed but not ticked, since another
+    /// app may use the same name. Names under four letters are never matched by name.
     public static func leftovers(for app: InstalledApp, _ locations: Locations) -> [CleanupItem] {
         let id = app.bundleID.lowercased()
         let name = app.name.lowercased()
@@ -52,10 +62,12 @@ public enum AppCatalog {
             let children = (try? fm.contentsOfDirectory(at: locations.inHome(folder), includingPropertiesForKeys: nil)) ?? []
             return children.compactMap { child in
                 let candidate = child.lastPathComponent.lowercased()
-                let matchesID = candidate == id || candidate.hasPrefix(id + ".") || (folder.hasSuffix("Group Containers") && candidate.hasSuffix("." + id))
+                let matchesID = idSuffixes.contains { candidate == id + $0 }
+                    || (folder.hasSuffix("Group Containers") && candidate.hasSuffix("." + id))
+                    || (folder.hasSuffix("ByHost") && isByHostPreference(candidate, id: id))
                 let matchesName = name.count >= 4 && (candidate == name || candidate == name + ".savedstate")
                 guard matchesID || matchesName else { return nil }
-                return CleanupItem(url: child, name: "\(folder.replacingOccurrences(of: "Library/", with: ""))/\(child.lastPathComponent)", size: FileWalker.allocatedSize(of: child), isRecommended: true)
+                return CleanupItem(url: child, name: "\(folder.replacingOccurrences(of: "Library/", with: ""))/\(child.lastPathComponent)", size: FileWalker.allocatedSize(of: child), isRecommended: matchesID)
             }
         }
     }

@@ -58,3 +58,13 @@ public enum SpaceLens {
         return result
     }
 }
+
+extension FileNode {
+    /// Takes a node out of the map after it moved to the Trash, so the map stays right without a rescan.
+    /// `ancestors` runs from the root down to the node's parent.
+    public static func detach(_ node: FileNode, ancestors: [FileNode]) {
+        guard let parent = ancestors.last, parent.children.contains(where: { $0 === node }) else { return }
+        parent.children.removeAll { $0 === node }
+        for ancestor in ancestors { ancestor.size -= node.size }
+    }
+}

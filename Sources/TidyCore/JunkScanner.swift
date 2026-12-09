@@ -4,7 +4,9 @@ import Foundation
 struct JunkSource {
     enum Listing {
         /// Each child of the folder is one item, such as one app's cache folder.
-        case children(excluding: Set<String> = [], extensions: Set<String>? = nil)
+        case children(excluding: Set<String> = [])
+        /// Children with one of these extensions, last changed over a day ago so a download still running is left alone.
+        case staleDownloads(extensions: Set<String>)
         /// The folder is one item.
         case whole
     }
@@ -19,6 +21,7 @@ struct JunkCategory {
     let title: String
     let summary: String
     let symbol: String
+    var disposal: Disposal = .delete
     let sources: [JunkSource]
 }
 
@@ -27,6 +30,8 @@ public enum JunkScanner {
     static let protectedCaches: Set<String> = [
         "CloudKit", "com.apple.bird", "com.apple.akd", "com.apple.ap.adprivacyd", "com.apple.containermanagerd",
         "com.apple.HomeKit", "FamilyCircle", "com.apple.nsurlsessiond", "com.apple.amsengagementd", "dev.tidy.Tidy",
+        // JetBrains keeps Local History here, which can be the only copy of unsaved work.
+        "JetBrains",
     ]
 
     static let categories: [JunkCategory] = [
@@ -58,20 +63,24 @@ public enum JunkScanner {
             id: "developer", title: "Developer caches",
             summary: "Package downloads kept by npm, Gradle, Cargo, Bun and pnpm. They download again on the next install.",
             symbol: "terminal",
-            sources: [".npm/_cacache", ".gradle/caches", ".cargo/registry/cache", ".bun/install/cache", "Library/pnpm/store"]
+            sources: [".npm/_cacache", ".cargo/registry/cache", ".bun/install/cache", "Library/pnpm/store"]
                 .map { JunkSource(folder: $0, listing: .whole, isRecommended: true) }
+                // Gradle locks this cache during builds, so it isn't ticked by default.
+                + [JunkSource(folder: ".gradle/caches", listing: .whole, isRecommended: false)]
         ),
         JunkCategory(
             id: "downloads", title: "Unfinished downloads",
-            summary: "Downloads that stopped part way and can't be opened.",
+            summary: "Downloads that stopped part way and haven't changed in over a day. They go to the Trash.",
             symbol: "arrow.down.circle.dotted",
-            sources: [JunkSource(folder: "Downloads", listing: .children(extensions: ["crdownload", "download", "part", "partial", "opdownload"]), isRecommended: true)]
+            disposal: .moveToTrash,
+            sources: [JunkSource(folder: "Downloads", listing: .staleDownloads(extensions: ["crdownload", "download", "part", "partial", "opdownload"]), isRecommended: true)]
         ),
         JunkCategory(
             id: "mail", title: "Mail attachments",
-            summary: "Copies Mail saves when you open an attachment. The originals stay in your messages.",
+            summary: "Copies Mail saves when you open an attachment. If you edited one, the edit lives only here, so they go to the Trash.",
             symbol: "paperclip",
-            sources: [JunkSource(folder: "Library/Containers/com.apple.mail/Data/Library/Mail Downloads", listing: .children(), isRecommended: true)]
+            disposal: .moveToTrash,
+            sources: [JunkSource(folder: "Library/Containers/com.apple.mail/Data/Library/Mail Downloads", listing: .children(), isRecommended: false)]
         ),
     ]
 
@@ -79,7 +88,7 @@ public enum JunkScanner {
         categories.compactMap { category in
             let items = category.sources.flatMap { items(for: $0, in: locations, reporter: reporter) }
             guard !items.isEmpty else { return nil }
-            return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: .delete, items: items)
+            return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: category.disposal, items: items)
         }
     }
 
@@ -96,12 +105,18 @@ public enum JunkScanner {
         switch source.listing {
         case .whole:
             candidates = FileManager.default.fileExists(atPath: folder.path) ? [folder] : []
-        case .children(let excluded, let extensions):
+        case .children(let excluded):
             let children = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            candidates = children.filter { !excluded.contains($0.lastPathComponent) && $0.lastPathComponent != ".DS_Store" }
+        case .staleDownloads(let extensions):
+            let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey, .isPackageKey]
+            let children = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
+            let dayAgo = Date.now.addingTimeInterval(-86_400)
             candidates = children.filter { child in
-                !excluded.contains(child.lastPathComponent)
-                    && child.lastPathComponent != ".DS_Store"
-                    && (extensions?.contains(child.pathExtension.lowercased()) ?? true)
+                guard extensions.contains(child.pathExtension.lowercased()), let values = try? child.resourceValues(forKeys: keys) else { return false }
+                // Safari's .download is a package. Any other folder with one of these names is the user's, not a download.
+                let isDownload = values.isRegularFile == true || values.isPackage == true
+                return isDownload && (values.contentModificationDate ?? .now) < dayAgo
             }
         }
         return candidates.compactMap { url in

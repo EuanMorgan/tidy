@@ -56,17 +56,34 @@ public struct CleanupGroup: Identifiable, Sendable {
     public let symbol: String
     public let disposal: Disposal
     public let items: [CleanupItem]
+    /// Set for a set of duplicates, where at least one copy has to stay.
+    public let keepsOne: Bool
 
-    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem]) {
+    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem], keepsOne: Bool = false) {
         self.id = id
         self.title = title
         self.summary = summary
         self.symbol = symbol
         self.disposal = disposal
-        self.items = items.sorted { $0.size > $1.size }
+        self.keepsOne = keepsOne
+        self.items = keepsOne ? items : items.sorted { $0.size > $1.size }
     }
 
     public var size: Int64 { items.reduce(0) { $0 + $1.size } }
+
+    /// What ticking the whole group selects. A duplicate set never includes its kept copy.
+    public var groupSelection: [CleanupItem] {
+        keepsOne ? items.filter(\.isRecommended) : items
+    }
+
+    /// The ticked items to remove. A duplicate set is skipped entirely unless an unticked copy still exists on disk,
+    /// so a selection can never remove every copy.
+    public func itemsToRemove(_ selection: Set<URL>) -> [CleanupItem] {
+        let ticked = items.filter { selection.contains($0.url) }
+        guard keepsOne else { return ticked }
+        let keptCopyExists = items.contains { !selection.contains($0.url) && FileManager.default.fileExists(atPath: $0.url.path) }
+        return keptCopyExists ? ticked : []
+    }
 }
 
 /// Shared between a scan running in the background and the UI that polls it.
@@ -75,6 +92,8 @@ public final class ScanReporter: Sendable {
         public var filesVisited = 0
         public var bytesFound: Int64 = 0
         public var currentPath = ""
+
+        public init() {}
     }
 
     private let state = Mutex(Snapshot())

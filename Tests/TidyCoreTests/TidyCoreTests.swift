@@ -55,14 +55,18 @@ final class FixtureHome {
         try home.file("Library/Caches/com.acme.app/data.bin")
         try home.file("Library/Caches/CloudKit/state.db")
         try home.file("Library/Logs/acme.log")
-        try home.file("Downloads/movie.mov.crdownload")
+        let stale = try home.file("Downloads/movie.mov.crdownload")
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: stale.path)
+        try home.file("Downloads/still-going.zip.crdownload")
+        try home.file("Downloads/archive.part/notes.txt")
         try home.file("Downloads/keep.pdf")
+        try home.file("Library/Caches/JetBrains/IntelliJIdea/LocalHistory/changes.storageData")
 
         let groups = JunkScanner.scan(home.locations, reporter: ScanReporter())
 
         #expect(groups.map(\.id) == ["caches", "logs", "downloads"])
         #expect(groups.map { $0.items.map(\.name) } == [["com.acme.app"], ["acme.log"], ["movie.mov.crdownload"]])
-        #expect(groups.allSatisfy { $0.disposal == .delete })
+        #expect(groups.map(\.disposal) == [.delete, .delete, .moveToTrash])
     }
 
     @Test func duplicateFinderKeepsTheOldestCopyAndIgnoresHardLinks() throws {
@@ -106,12 +110,19 @@ final class FixtureHome {
         try home.file("Library/Application Support/Widget/state.json")
         try home.file("Library/Caches/com.acme.Widget.helper/cache.db")
         try home.file("Library/Caches/com.acme.WidgetPro/cache.db")
+        try home.file("Library/Preferences/com.acme.Widget.Pro.plist")
+        try home.file("Library/Preferences/ByHost/com.acme.Widget.0F1E2D3C-AAAA-BBBB-CCCC-112233445566.plist")
         try home.file("Library/Application Support/Widgets/other.json")
         let app = InstalledApp(url: home.root.appending(path: "Applications/Widget.app"), name: "Widget", bundleID: "com.acme.Widget", version: nil, size: 0, lastUsed: nil)
 
-        let names = AppCatalog.leftovers(for: app, home.locations).map(\.name).sorted()
+        let leftovers = AppCatalog.leftovers(for: app, home.locations).sorted { $0.name < $1.name }
 
-        #expect(names == ["Application Support/Widget", "Caches/com.acme.Widget.helper", "Preferences/com.acme.Widget.plist"])
+        #expect(leftovers.map(\.name) == [
+            "Application Support/Widget",
+            "Preferences/ByHost/com.acme.Widget.0F1E2D3C-AAAA-BBBB-CCCC-112233445566.plist",
+            "Preferences/com.acme.Widget.plist",
+        ])
+        #expect(leftovers.map(\.isRecommended) == [false, true, true])
     }
 
     @Test func spaceLensCountsEveryByteButOnlyKeepsLargeNodes() throws {
@@ -129,7 +140,60 @@ final class FixtureHome {
     }
 }
 
+@Suite struct SpaceLensTests {
+    @Test func anUnreadableFolderDoesNotBreakTheMap() throws {
+        let home = try FixtureHome()
+        try home.file("Movies/big.mov", bytes: 2 * 1_048_576)
+        try home.file("Locked/secret.bin", bytes: 2 * 1_048_576)
+        let locked = home.root.appending(path: "Locked")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        let map = SpaceLens.map(home.root, reporter: ScanReporter())
+
+        #expect(map.url.path == home.root.path)
+        #expect(map.children.map(\.name) == ["Movies"])
+    }
+}
+
+@Suite struct DuplicateSetTests {
+    let keeper = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/Documents/a.bin"), size: 10, isRecommended: false)
+    let copy = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/Desktop/a.bin"), size: 10, isRecommended: true)
+
+    @Test func tickingTheWholeSetLeavesTheKeptCopy() {
+        let set = CleanupGroup(id: "a", title: "a.bin", summary: "", symbol: "", disposal: .moveToTrash, items: [keeper, copy], keepsOne: true)
+        #expect(set.groupSelection.map(\.url) == [copy.url])
+    }
+
+    @Test func aSetWithEveryCopyTickedRemovesNothing() {
+        let set = CleanupGroup(id: "a", title: "a.bin", summary: "", symbol: "", disposal: .moveToTrash, items: [keeper, copy], keepsOne: true)
+        #expect(set.itemsToRemove([keeper.url, copy.url]).isEmpty)
+    }
+
+    @Test func aSetWhoseKeptCopyIsGoneRemovesNothing() throws {
+        let home = try FixtureHome()
+        let onDisk = try home.file("Desktop/a.bin")
+        let missing = CleanupItem(url: home.root.appending(path: "Documents/a.bin"), size: 10, isRecommended: false)
+        let present = CleanupItem(url: onDisk, size: 10, isRecommended: true)
+        let set = CleanupGroup(id: "a", title: "a.bin", summary: "", symbol: "", disposal: .moveToTrash, items: [missing, present], keepsOne: true)
+        #expect(set.itemsToRemove([present.url]).isEmpty)
+    }
+}
+
 @Suite struct DisposerTests {
+    @Test func refusesAPathReachedThroughALinkOutOfHome() throws {
+        let home = try FixtureHome()
+        let outside = try FixtureHome()
+        try outside.file(".npm/_cacache/index")
+        try FileManager.default.createSymbolicLink(at: home.root.appending(path: ".npm"), withDestinationURL: outside.root.appending(path: ".npm"))
+        let target = home.root.appending(path: ".npm/_cacache")
+
+        let report = Disposer(locations: home.locations).dispose([CleanupItem(url: target, size: 1, isRecommended: true)], as: .delete)
+
+        #expect(report.removed.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: outside.root.appending(path: ".npm/_cacache/index").path))
+    }
+
     @Test func deletesAllowedItemsAndReportsRefusedOnes() throws {
         let home = try FixtureHome()
         let cache = try home.file("Library/Caches/com.acme.app/data.bin", bytes: 8192)
