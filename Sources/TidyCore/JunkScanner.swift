@@ -22,6 +22,7 @@ struct JunkCategory {
     let summary: String
     let symbol: String
     var disposal: Disposal = .delete
+    var isAutomatic = false
     let sources: [JunkSource]
 }
 
@@ -42,18 +43,21 @@ public enum JunkScanner {
             id: "caches", title: "App caches",
             summary: "Files apps keep to load faster. Apps rebuild them when needed.",
             symbol: "shippingbox",
+            isAutomatic: true,
             sources: [JunkSource(folder: "Library/Caches", listing: .children(excluding: protectedCaches), isRecommended: true)]
         ),
         JunkCategory(
             id: "logs", title: "Logs",
             summary: "Records apps write while they run. Useful for debugging, safe to remove.",
             symbol: "doc.plaintext",
+            isAutomatic: true,
             sources: [JunkSource(folder: "Library/Logs", listing: .children(), isRecommended: true)]
         ),
         JunkCategory(
             id: "xcode", title: "Xcode data",
             summary: "Build products and simulator caches. Device support files download again when you plug in a device.",
             symbol: "hammer",
+            isAutomatic: true,
             sources: [
                 JunkSource(folder: "Library/Developer/Xcode/DerivedData", listing: .children(), isRecommended: true),
                 JunkSource(folder: "Library/Developer/CoreSimulator/Caches", listing: .whole, isRecommended: true),
@@ -66,6 +70,7 @@ public enum JunkScanner {
             id: "developer", title: "Developer caches",
             summary: "Package downloads kept by npm, Gradle, Cargo, Bun and pnpm. They download again on the next install.",
             symbol: "terminal",
+            isAutomatic: true,
             sources: [".npm/_cacache", ".cargo/registry/cache", ".bun/install/cache", "Library/pnpm/store"]
                 .map { JunkSource(folder: $0, listing: .whole, isRecommended: true) }
                 // Gradle locks this cache during builds, so it isn't ticked by default.
@@ -100,7 +105,7 @@ public enum JunkScanner {
         categories.filter { ids.contains($0.id) }.compactMap { category in
             let items = category.sources.flatMap { items(for: $0, in: locations, reporter: reporter) }
             guard !items.isEmpty else { return nil }
-            return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: category.disposal, items: items)
+            return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: category.disposal, items: items, isAutomatic: category.isAutomatic)
         }
     }
 

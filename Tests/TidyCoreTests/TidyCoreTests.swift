@@ -432,3 +432,60 @@ final class FixtureHome {
         #expect(!item.isRecommended)
     }
 }
+
+@Suite struct HousekeepingTests {
+    func backdateTree(_ url: URL, days: Double) throws {
+        let date = Date.now.addingTimeInterval(-days * 86_400)
+        let paths = [url.path] + (FileManager.default.enumerator(atPath: url.path)?.compactMap { $0 as? String }.map { url.appending(path: $0).path } ?? [])
+        for path in paths { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: path) }
+    }
+
+    @Test func theScheduledCleanTakesOnlyDataThatRebuildsItself() async throws {
+        let home = try FixtureHome()
+        try home.file("Library/Caches/com.acme.app/data.bin")
+        try home.file("Library/Logs/acme.log")
+        try home.file(".gradle/caches/modules/lib.jar")
+        try home.file(".Trash/old.zip")
+        let download = try home.file("Downloads/movie.mov.crdownload")
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: download.path)
+        try home.file("Dev/web/package.json", bytes: 10)
+        try home.file("Dev/web/node_modules/pkg/index.js")
+        try backdateTree(home.root.appending(path: "Dev/web"), days: 60)
+
+        let groups = await Housekeeping.scan(home.locations, reporter: ScanReporter())
+        let names = Set(Housekeeping.automaticSelection(groups).map { $0.resolvingSymlinksInPath().path.replacingOccurrences(of: home.root.path + "/", with: "") })
+
+        #expect(names == ["Library/Caches/com.acme.app", "Library/Logs/acme.log", "Dev/web/node_modules"])
+    }
+
+    @Test func cleansDailyOnlyWhenIdleAndPluggedIn() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let plenty: Int64 = 100_000_000_000
+        let dayAgo = now.addingTimeInterval(-25 * 3_600)
+        #expect(Housekeeping.due(now: now, lastClean: dayAgo, freeBytes: plenty, idleSeconds: 600, onPower: true) == .daily)
+        #expect(Housekeeping.due(now: now, lastClean: nil, freeBytes: plenty, idleSeconds: 600, onPower: true) == .daily)
+        #expect(Housekeeping.due(now: now, lastClean: dayAgo, freeBytes: plenty, idleSeconds: 600, onPower: false) == nil)
+        #expect(Housekeeping.due(now: now, lastClean: dayAgo, freeBytes: plenty, idleSeconds: 60, onPower: true) == nil)
+        #expect(Housekeeping.due(now: now, lastClean: now.addingTimeInterval(-23 * 3_600), freeBytes: plenty, idleSeconds: 600, onPower: true) == nil)
+    }
+
+    @Test func lowSpaceCleansRightAwayButAtMostHourly() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let low: Int64 = 15_000_000_000
+        #expect(Housekeeping.due(now: now, lastClean: now.addingTimeInterval(-2 * 3_600), freeBytes: low, idleSeconds: 0, onPower: false) == .lowSpace)
+        #expect(Housekeeping.due(now: now, lastClean: now.addingTimeInterval(-30 * 60), freeBytes: low, idleSeconds: 0, onPower: false) == nil)
+    }
+
+    @Test func aSustainedConditionFiresOncePerEpisode() {
+        var condition = SustainedCondition(duration: 300)
+        let start = Date(timeIntervalSince1970: 0)
+        let at = { (seconds: Double) in start.addingTimeInterval(seconds) }
+        #expect(condition.update(true, at: at(0)) == false)
+        #expect(condition.update(true, at: at(200)) == false)
+        #expect(condition.update(true, at: at(300)) == true)
+        #expect(condition.update(true, at: at(400)) == false)
+        #expect(condition.update(false, at: at(500)) == false)
+        #expect(condition.update(true, at: at(600)) == false)
+        #expect(condition.update(true, at: at(900)) == true)
+    }
+}

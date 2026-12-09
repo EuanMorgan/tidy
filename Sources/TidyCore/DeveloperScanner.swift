@@ -53,6 +53,29 @@ public enum DeveloperScanner {
             worktreeItem(adminDir: URL(fileURLWithPath: $0), locations: locations, idleCutoff: idleCutoff, reporter: reporter)
         }
         guard !Task.isCancelled else { return [] }
+        var groups: [CleanupGroup] = []
+        if !worktrees.isEmpty {
+            groups.append(CleanupGroup(
+                id: "worktrees", title: "Git worktrees",
+                summary: "Extra checkouts of your repos. Tidy removes one only when nothing would be lost. One with ignored files such as .env goes to the Trash.",
+                symbol: "arrow.triangle.branch", disposal: .removeGitWorktree, items: worktrees
+            ))
+        }
+        groups += await buildFolderGroups(candidates, locations: locations, idleCutoff: idleCutoff, reporter: reporter)
+        guard !Task.isCancelled else { return [] }
+        if locations.isRealHome, let simulators = unavailableSimulators(reporter: reporter) {
+            groups.append(simulators)
+        }
+        return groups + JunkScanner.scan(locations, categories: JunkScanner.developerCategories, reporter: reporter)
+    }
+
+    /// Dependency and build folders only, for the scheduled clean, which never touches worktrees or simulators.
+    public static func scanBuildFolders(_ locations: Locations, reporter: ScanReporter, now: Date = .now) async -> [CleanupGroup] {
+        let candidates = findCandidates(locations, reporter: reporter).artifacts
+        return await buildFolderGroups(candidates, locations: locations, idleCutoff: now.addingTimeInterval(-idleDays * 86_400), reporter: reporter)
+    }
+
+    static func buildFolderGroups(_ candidates: [ArtifactCandidate], locations: Locations, idleCutoff: Date, reporter: ScanReporter) async -> [CleanupGroup] {
         let artifacts = await concurrentCompactMap(candidates) { candidate -> (String, CleanupItem)? in
             guard isRebuildable(candidate, marker: candidate.marker) else { return nil }
             reporter.visited(candidate.folder.path)
@@ -66,25 +89,12 @@ public enum DeveloperScanner {
                 isRecommended: active < idleCutoff
             ))
         }
-
-        var groups: [CleanupGroup] = []
-        if !worktrees.isEmpty {
-            groups.append(CleanupGroup(
-                id: "worktrees", title: "Git worktrees",
-                summary: "Extra checkouts of your repos. Tidy removes one only when nothing would be lost. One with ignored files such as .env goes to the Trash.",
-                symbol: "arrow.triangle.branch", disposal: .removeGitWorktree, items: worktrees
-            ))
-        }
         let artifactsByGroup = Dictionary(grouping: artifacts, by: \.0)
-        for group in artifactGroups {
-            guard let items = artifactsByGroup[group.id]?.map(\.1) else { continue }
-            groups.append(CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: items))
+        return artifactGroups.compactMap { group in
+            artifactsByGroup[group.id].map {
+                CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: $0.map(\.1), isAutomatic: true)
+            }
         }
-        guard !Task.isCancelled else { return [] }
-        if locations.isRealHome, let simulators = unavailableSimulators(reporter: reporter) {
-            groups.append(simulators)
-        }
-        return groups + JunkScanner.scan(locations, categories: JunkScanner.developerCategories, reporter: reporter)
     }
 
     struct ArtifactCandidate: Sendable {

@@ -37,6 +37,21 @@ public struct Disposer: Sendable {
         self.locations = locations
     }
 
+    /// Removes the ticked items group by group. An item inside a removed folder goes with it, and one inside a folder
+    /// that failed is reported instead of being removed on its own.
+    public func clean(_ groups: [CleanupGroup], selection: Set<URL>) -> DisposalReport {
+        let ticked = groups.flatMap { $0.itemsToRemove(selection) }
+        let outermost = Set(ticked.outermost().map(\.url))
+        var report = groups.reduce(into: DisposalReport()) { report, group in
+            report.merge(dispose(group.itemsToRemove(selection).filter { outermost.contains($0.url) }, as: group.disposal))
+        }
+        let failedFolders = report.failures.map { $0.url.path + "/" }
+        for item in ticked where !outermost.contains(item.url) && failedFolders.contains(where: item.url.path.hasPrefix) {
+            report.failures.append(.init(url: item.url, reason: "Left in place because the folder around it wasn't removed."))
+        }
+        return report
+    }
+
     public func dispose(_ items: [CleanupItem], as disposal: Disposal) -> DisposalReport {
         var report = DisposalReport()
         let policy = SafetyPolicy(locations: locations)

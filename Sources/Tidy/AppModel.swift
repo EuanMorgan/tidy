@@ -81,17 +81,7 @@ final class CleanupSession {
         withAnimation(.smooth) { phase = .cleaning }
         Task {
             let report = await Task.detached(priority: .userInitiated) {
-                let disposer = Disposer(locations: locations)
-                let ticked = groups.flatMap { $0.itemsToRemove(chosen) }
-                let outermost = Set(ticked.outermost().map(\.url))
-                var report = groups.reduce(into: DisposalReport()) { report, group in
-                    report.merge(disposer.dispose(group.itemsToRemove(chosen).filter { outermost.contains($0.url) }, as: group.disposal))
-                }
-                let failedFolders = report.failures.map { $0.url.path + "/" }
-                for item in ticked where !outermost.contains(item.url) && failedFolders.contains(where: item.url.path.hasPrefix) {
-                    report.failures.append(.init(url: item.url, reason: "Left in place because the folder around it wasn't removed."))
-                }
-                return report
+                Disposer(locations: locations).clean(groups, selection: chosen)
             }.value
             selection = []
             withAnimation(.smooth) { phase = .done(report) }

@@ -70,14 +70,17 @@ public struct CleanupGroup: Identifiable, Sendable {
     public let items: [CleanupItem]
     /// Set for a set of duplicates, where at least one copy has to stay.
     public let keepsOne: Bool
+    /// Set for data that rebuilds itself. Tidy cleans its ticked items on a schedule without asking.
+    public let isAutomatic: Bool
 
-    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem], keepsOne: Bool = false) {
+    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem], keepsOne: Bool = false, isAutomatic: Bool = false) {
         self.id = id
         self.title = title
         self.summary = summary
         self.symbol = symbol
         self.disposal = disposal
         self.keepsOne = keepsOne
+        self.isAutomatic = isAutomatic
         self.items = keepsOne ? items : items.sorted { $0.size > $1.size }
     }
 
