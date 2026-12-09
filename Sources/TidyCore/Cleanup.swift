@@ -125,3 +125,19 @@ public final class ScanReporter: Sendable {
         state.withLock { $0.bytesFound += bytes }
     }
 }
+
+extension Array where Element == CleanupItem {
+    /// The items not inside another item in the list. A worktree and the node_modules inside it count once,
+    /// and removing the worktree takes the node_modules with it.
+    public func outermost() -> [CleanupItem] {
+        let paths = Set(map { $0.url.standardizedFileURL.path })
+        return filter { item in
+            var ancestor = item.url.standardizedFileURL.deletingLastPathComponent()
+            while ancestor.path != "/" {
+                if paths.contains(ancestor.path) { return false }
+                ancestor = ancestor.deletingLastPathComponent()
+            }
+            return true
+        }
+    }
+}

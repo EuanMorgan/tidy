@@ -24,6 +24,7 @@ enum Command {
         return output
     }
 
+    @discardableResult
     static func git(_ arguments: [String]) throws -> String {
         try run("/usr/bin/git", arguments)
     }

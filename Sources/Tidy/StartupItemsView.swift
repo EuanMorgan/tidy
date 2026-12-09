@@ -77,7 +77,7 @@ struct StartupItemsView: View {
 private struct LaunchItemRow: View {
     let item: LaunchItem
     let palette: Palette
-    let setEnabled: (Bool) -> Void
+    let setEnabled: @MainActor @Sendable (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 14) {

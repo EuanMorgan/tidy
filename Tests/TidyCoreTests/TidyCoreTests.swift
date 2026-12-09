@@ -156,6 +156,16 @@ final class FixtureHome {
     }
 }
 
+@Suite struct NestedItemTests {
+    @Test func countsAFolderInsideAnotherListedFolderOnce() {
+        let worktree = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/.t3/worktrees/app/feature"), size: 100, isRecommended: true)
+        let nested = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/.t3/worktrees/app/feature/node_modules"), size: 60, isRecommended: true)
+        let sibling = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/.t3/worktrees/app/feature-two/node_modules"), size: 40, isRecommended: true)
+
+        #expect([nested, worktree, sibling].outermost().map(\.size) == [100, 40])
+    }
+}
+
 @Suite struct DuplicateSetTests {
     let keeper = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/Documents/a.bin"), size: 10, isRecommended: false)
     let copy = CleanupItem(url: URL(fileURLWithPath: "/Users/sam/Desktop/a.bin"), size: 10, isRecommended: true)

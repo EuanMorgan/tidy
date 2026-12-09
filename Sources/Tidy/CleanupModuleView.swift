@@ -67,6 +67,7 @@ private struct IdleHero: View {
             }
             HeroText(title: module.title, detail: module.blurb)
             Button(session.kind.scanLabel) { session.scan(model.locations) }
+                .accessibilityIdentifier("scan")
                 .buttonStyle(.glassProminent)
                 .tint(module.palette.end)
                 .controlSize(.extraLarge)
@@ -282,6 +283,7 @@ struct ReviewList: View {
             }
             .animation(.smooth, value: session.selectedBytes)
             Button(session.kind.actionLabel) { session.clean(model.locations) }
+                .accessibilityIdentifier("clean")
                 .buttonStyle(.glassProminent)
                 .tint(module.palette.end)
                 .controlSize(.large)

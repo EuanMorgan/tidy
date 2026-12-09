@@ -46,10 +46,10 @@ final class CleanupSession {
         if case .review(let groups) = phase { groups } else { [] }
     }
 
-    var foundBytes: Int64 { groups.reduce(0) { $0 + $1.size } }
+    var foundBytes: Int64 { groups.flatMap(\.items).outermost().reduce(0) { $0 + $1.size } }
 
     var selectedBytes: Int64 {
-        groups.flatMap(\.items).filter { selection.contains($0.url) }.reduce(0) { $0 + $1.size }
+        groups.flatMap(\.items).filter { selection.contains($0.url) }.outermost().reduce(0) { $0 + $1.size }
     }
 
     func scan(_ locations: Locations) {
@@ -58,7 +58,7 @@ final class CleanupSession {
         progress = .init()
         let scan = kind.scan
         scanTask = Task {
-            let groups = await runScan(onProgress: { [weak self] in self?.progress = $0 }) { scan(locations, $0) }
+            let groups = await runScan(onProgress: { self.progress = $0 }) { scan(locations, $0) }
             guard !Task.isCancelled else { return }
             selection = Set(groups.flatMap(\.items).filter(\.isRecommended).map(\.url))
             withAnimation(.smooth) { phase = .review(groups) }
@@ -77,8 +77,9 @@ final class CleanupSession {
         Task {
             let report = await Task.detached(priority: .userInitiated) {
                 let disposer = Disposer(locations: locations)
+                let outermost = Set(groups.flatMap { $0.itemsToRemove(chosen) }.outermost().map(\.url))
                 return groups.reduce(into: DisposalReport()) { report, group in
-                    report.merge(disposer.dispose(group.itemsToRemove(chosen), as: group.disposal))
+                    report.merge(disposer.dispose(group.itemsToRemove(chosen).filter { outermost.contains($0.url) }, as: group.disposal))
                 }
             }.value
             selection = []
@@ -106,8 +107,8 @@ final class HealthMonitor {
     func start() {
         guard timer == nil else { return }
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            Task { @MainActor [weak self] in self?.sample() }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sample() }
         }
     }
 

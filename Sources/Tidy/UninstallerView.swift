@@ -21,7 +21,7 @@ final class UninstallerModel {
         guard !isLoading else { return }
         isLoading = true
         Task {
-            apps = await runScan(onProgress: { [weak self] in self?.progress = $0 }) { AppCatalog.installedApps(locations, reporter: $0) }
+            apps = await runScan(onProgress: { self.progress = $0 }) { AppCatalog.installedApps(locations, reporter: $0) }
             isLoading = false
         }
     }

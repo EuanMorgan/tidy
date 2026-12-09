@@ -97,8 +97,12 @@ public final class HealthSampler {
         guard IORegistryEntryCreateCFProperties(service, &unmanaged, kCFAllocatorDefault, 0) == KERN_SUCCESS,
               let properties = unmanaged?.takeRetainedValue() as? [String: Any],
               properties["BatteryInstalled"] as? Bool ?? true else { return nil }
-        let design = properties["DesignCapacity"] as? Int ?? 0
-        let maximum = properties["AppleRawMaxCapacity"] as? Int ?? properties["NominalChargeCapacity"] as? Int ?? 0
+        // Recent macOS versions keep the capacity figures inside BatteryData rather than at the top level.
+        let data = properties["BatteryData"] as? [String: Any] ?? [:]
+        func number(_ key: String) -> Int { properties[key] as? Int ?? data[key] as? Int ?? 0 }
+        let design = number("DesignCapacity")
+        // System Settings' "Maximum Capacity" is the nominal charge capacity against the design capacity.
+        let maximum = number("NominalChargeCapacity") > 0 ? number("NominalChargeCapacity") : number("AppleRawMaxCapacity")
         return HealthReading.Battery(
             percent: properties["CurrentCapacity"] as? Int ?? 0,
             isCharging: properties["IsCharging"] as? Bool ?? false,

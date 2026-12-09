@@ -49,6 +49,7 @@ struct ContentView: View {
             }
             .animation(.smooth(duration: 0.25), value: model.selection)
         }
+        .onAppear { NSApp.activate() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshAccess()
         }
