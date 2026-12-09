@@ -349,6 +349,34 @@ final class FixtureHome {
         #expect(groups[1].items.map(\.isRecommended) == [true])
     }
 
+    @Test func aWorktreeCountsItsHiddenAndBuildFoldersAndABuildFolderCountsEverythingInIt() async throws {
+        let home = try FixtureHome()
+        let repo = home.root.appending(path: "Dev/app")
+        try home.file("Dev/app/package.json", bytes: 10)
+        try home.file("Dev/app/node_modules/left-pad/index.js")
+        try home.file("Dev/app/node_modules/.bin/left-pad")
+        try git(repo, "init", "-q", "-b", "main")
+        try git(repo, "add", "package.json")
+        try git(repo, "commit", "-qm", "init")
+        try git(repo, "worktree", "add", "-q", "-b", "listed", home.root.appending(path: ".t3/worktrees/app/listed").path)
+        try git(repo, "worktree", "add", "-q", "-b", "tucked", repo.appending(path: ".claude/worktrees/tucked").path)
+        try home.file(".t3/worktrees/app/listed/.cache/blob.bin", bytes: 8192)
+        try home.file(".t3/worktrees/app/listed/node_modules/pkg/index.js")
+        try home.file("Dev/app/.claude/worktrees/tucked/notes.txt")
+
+        let groups = await DeveloperScanner.scan(home.locations, reporter: ScanReporter())
+        let sizes = Dictionary(uniqueKeysWithValues: groups.flatMap(\.items).map { ($0.name, $0.size) })
+
+        // Every file takes 4096 bytes but blob.bin, which takes 8192. A checkout also holds package.json and its .git file.
+        let expected: [String: Int64] = [
+            "app/listed": 20480,
+            "app/tucked": 12288,
+            "app/node_modules": 8192,
+            "listed/node_modules": 4096,
+        ]
+        #expect(sizes == expected)
+    }
+
     @Test func removesACleanWorktreeButGitKeepsADirtyOne() throws {
         let home = try FixtureHome()
         let repo = home.root.appending(path: "Dev/app")

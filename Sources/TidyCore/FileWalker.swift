@@ -20,6 +20,15 @@ public struct FileID: Hashable, Sendable {
     let inode: UInt64
 }
 
+extension FileID {
+    /// Nil when nothing is there. A symlink gives the link's identity, not its target's.
+    init?(path: String) {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        self.init(device: info.st_dev, inode: info.st_ino)
+    }
+}
+
 public enum WalkEvent {
     case enterDirectory(FileEntry)
     case file(FileEntry)
