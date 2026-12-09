@@ -31,8 +31,8 @@ public enum WalkDecision {
     case skipDescendants
 }
 
-/// Walks a tree with fts, which is several times faster than FileManager's enumerator on large trees.
-/// It never follows symlinks or crosses onto other volumes.
+/// Walks a tree with fts, in order, for callers that decide folder by folder what to skip. `ParallelWalk` is
+/// faster when the order doesn't matter. It never follows symlinks or crosses onto other volumes.
 public enum FileWalker {
     public static func walk(_ root: URL, _ visit: (WalkEvent) -> WalkDecision) {
         // FTS_NOCHDIR matters: fts otherwise changes the process-wide working directory, which breaks concurrent walks.
@@ -70,18 +70,12 @@ public enum FileWalker {
 
     /// The space a file or folder takes and the newest change anywhere inside it.
     public static func usage(of url: URL) -> (size: Int64, newest: Date?) {
-        var total: Int64 = 0
-        var newest: Date?
-        walk(url) { event in
-            switch event {
-            case .file(let entry), .enterDirectory(let entry):
-                total += entry.allocatedSize
-                newest = max(newest ?? entry.modified, entry.modified)
-            case .exitDirectory: break
-            }
-            return .proceed
+        if let folder = ParallelWalk<Void>(enter: { _, _ in () }).run(url.path, ()) {
+            return (folder.size, Date(timeIntervalSince1970: folder.newest))
         }
-        return (total, newest)
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return (0, nil) }
+        return (Int64(info.st_blocks) * 512, date(info.st_mtimespec))
     }
 
     private static func makeEntry(_ entry: FTSENT) -> FileEntry {

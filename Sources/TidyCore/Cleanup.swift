@@ -124,6 +124,14 @@ public final class ScanReporter: Sendable {
         }
     }
 
+    /// For a walk that reads a whole folder at once.
+    public func visited(_ files: Int, in folder: String) {
+        state.withLock { snapshot in
+            snapshot.filesVisited += files
+            snapshot.currentPath = folder
+        }
+    }
+
     public func found(_ bytes: Int64) {
         state.withLock { $0.bytesFound += bytes }
     }

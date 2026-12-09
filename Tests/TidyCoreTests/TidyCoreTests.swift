@@ -156,6 +156,65 @@ final class FixtureHome {
         #expect(map.url.path == home.root.path)
         #expect(map.children.map(\.name) == ["Movies"])
     }
+
+    @Test func aLargeFileDeepInTheTreeShowsUnderEveryFolderAboveItAndEachFolderKeepsItsLargest() async throws {
+        let megabyte = 1_048_576
+        let home = try FixtureHome()
+        try home.file("Movies/2024/trip/day1.mov", bytes: 3 * megabyte)
+        try home.file("Movies/2024/trip/day2.mov", bytes: 2 * megabyte)
+        try home.file("Movies/2024/trip/day3.mov", bytes: megabyte)
+        try home.file("Movies/2024/notes.txt", bytes: 4096)
+
+        let map = await SpaceLens.map(home.root, reporter: ScanReporter(), maximumChildren: 2)
+
+        let trip = try #require(map.children.first?.children.first?.children.first)
+        #expect(map.size == 6 * megabyte + 4096)
+        #expect(map.children.map(\.name) == ["Movies"])
+        #expect(map.children[0].children.map(\.name) == ["2024"])
+        #expect(map.children[0].children[0].size == 6 * megabyte + 4096)
+        #expect(trip.url.resolvingSymlinksInPath().path == home.root.appending(path: "Movies/2024/trip").path)
+        #expect(trip.size == 6 * megabyte)
+        #expect(trip.children.map(\.name) == ["day1.mov", "day2.mov"])
+        #expect(trip.otherSize == megabyte)
+    }
+}
+
+@Suite struct FileWalkerTests {
+    @Test func sizingCountsEveryNameAndStaysOutOfLinksAndFoldersItCannotRead() throws {
+        let home = try FixtureHome()
+        let first = try home.file("tree/a/first.bin", bytes: 8192)
+        try home.file("tree/a/b/c/deep.bin", bytes: 4096)
+        try home.file("tree/a/locked/secret.bin", bytes: 4096)
+        try home.file("tree/a/locked/below/more.bin", bytes: 4096)
+        try home.file("tree/z/last.bin", bytes: 4096)
+        try home.file("outside/huge.bin", bytes: 1_048_576)
+        try FileManager.default.createSymbolicLink(at: home.root.appending(path: "tree/a/b/shortcut"), withDestinationURL: home.root.appending(path: "outside"))
+        try FileManager.default.linkItem(at: first, to: home.root.appending(path: "tree/a/b/c/first-again.bin"))
+        let locked = home.root.appending(path: "tree/a/locked")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        // first.bin under both of its names, deep.bin and last.bin. Nothing from the locked folder or through the link.
+        #expect(FileWalker.allocatedSize(of: home.root.appending(path: "tree")) == 8192 + 8192 + 4096 + 4096)
+        #expect(FileWalker.allocatedSize(of: first) == 8192)
+        #expect(FileWalker.allocatedSize(of: home.root.appending(path: "tree/a/b/shortcut")) == 0)
+        #expect(FileWalker.allocatedSize(of: home.root.appending(path: "missing")) == 0)
+    }
+
+    @Test func theNewestChangeCanBeDeepInsideAFolder() throws {
+        let home = try FixtureHome()
+        let deep = try home.file("tree/a/b/deep.bin")
+        try home.file("tree/top.bin")
+        let old = Date(timeIntervalSince1970: 1_600_000_000)
+        for path in ["tree", "tree/a", "tree/a/b", "tree/top.bin"] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: home.root.appending(path: path).path)
+        }
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)], ofItemAtPath: deep.path)
+
+        #expect(FileWalker.usage(of: home.root.appending(path: "tree")).newest == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(FileWalker.usage(of: home.root.appending(path: "tree/top.bin")).newest == old)
+        #expect(FileWalker.usage(of: home.root.appending(path: "missing")).newest == nil)
+    }
 }
 
 @Suite struct NestedItemTests {
