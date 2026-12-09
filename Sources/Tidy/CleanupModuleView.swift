@@ -273,7 +273,7 @@ struct ReviewList: View {
     private var actionBar: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(Bytes.string(session.selectedBytes))
+                Text(session.selectedBytes == 0 ? "Nothing" : Bytes.string(session.selectedBytes))
                     .font(.system(.title3, design: .rounded, weight: .semibold))
                     .monospacedDigit()
                     .contentTransition(.numericText())

@@ -46,7 +46,8 @@ final class CleanupSession {
         if case .review(let groups) = phase { groups } else { [] }
     }
 
-    var foundBytes: Int64 { groups.flatMap(\.items).outermost().reduce(0) { $0 + $1.size } }
+    /// What could be removed. A duplicate set's kept copy doesn't count.
+    var foundBytes: Int64 { groups.flatMap { $0.keepsOne ? $0.groupSelection : $0.items }.outermost().reduce(0) { $0 + $1.size } }
 
     var selectedBytes: Int64 {
         groups.flatMap(\.items).filter { selection.contains($0.url) }.outermost().reduce(0) { $0 + $1.size }

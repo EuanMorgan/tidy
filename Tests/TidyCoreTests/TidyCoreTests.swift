@@ -90,13 +90,15 @@ final class FixtureHome {
         #expect(kept == [original.path] || kept == [link.path])
     }
 
-    @Test func largeFileScanGroupsByKindAndSkipsLibraryAndHiddenFolders() throws {
+    @Test func largeFileScanGroupsByKindAndSkipsLibraryHiddenFoldersAndRepos() throws {
         let home = try FixtureHome()
         try home.file("Movies/trip.mov", bytes: 3_000_000)
         try home.file("Downloads/tool.dmg", bytes: 3_000_000)
         try home.file("Downloads/notes.txt", bytes: 1000)
         try home.file("Library/big.cache", bytes: 3_000_000)
         try home.file(".hidden/big.bin", bytes: 3_000_000)
+        try home.file("Dev/game/.git/HEAD", bytes: 10)
+        try home.file("Dev/game/assets/trailer.mp4", bytes: 3_000_000)
 
         let groups = LargeFileScanner.scan(home.locations, minimumSize: 2_000_000, reporter: ScanReporter())
 

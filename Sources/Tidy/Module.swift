@@ -27,7 +27,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .dashboard: "My Mac"
         case .junk: "System Junk"
         case .trash: "Trash"
-        case .largeFiles: "Large and Old Files"
+        case .largeFiles: "Large Files"
         case .duplicates: "Duplicates"
         case .developer: "Developer"
         case .uninstaller: "Uninstaller"

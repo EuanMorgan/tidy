@@ -1,14 +1,16 @@
 import Foundation
 
 /// The files a person made or downloaded: everything in the home folder except Library, hidden folders,
-/// the Trash, and the insides of packages such as apps and photo libraries.
+/// the Trash, the insides of packages such as apps and photo libraries, and git repositories. Files in a repo
+/// belong to git, so removing one breaks the checkout; the Developer module handles repos instead.
 public enum UserFiles {
     public static func walk(_ locations: Locations, reporter: ScanReporter, _ visit: (FileEntry) -> Void) {
         FileWalker.walk(locations.home) { event in
             switch event {
             case .enterDirectory(let entry):
                 guard entry.depth > 0 else { return .proceed }
-                if entry.name.hasPrefix(".") || (entry.depth == 1 && entry.name == "Library") || isPackage(entry) {
+                if entry.name.hasPrefix(".") || (entry.depth == 1 && entry.name == "Library") || isPackage(entry)
+                    || FileManager.default.fileExists(atPath: entry.path + "/.git") {
                     return .skipDescendants
                 }
                 return .proceed
