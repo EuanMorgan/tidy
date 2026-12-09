@@ -213,3 +213,71 @@ final class FixtureHome {
         #expect(report.freedBytes == 8192)
     }
 }
+
+@Suite struct DeveloperScannerTests {
+    func git(_ directory: URL, _ arguments: String...) throws {
+        try Command.git(["-c", "user.name=Tidy", "-c", "user.email=tidy@example.com", "-C", directory.path] + arguments)
+    }
+
+    func backdate(_ url: URL, days: Double) throws {
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-days * 86_400)], ofItemAtPath: url.path)
+    }
+
+    @Test func findsWorktreesAndBuildFoldersAndTicksOnlyIdleCleanOnes() throws {
+        let home = try FixtureHome()
+        let repo = home.root.appending(path: "Dev/app")
+        try home.file("Dev/app/package.json", bytes: 10)
+        try home.file("Dev/app/node_modules/left-pad/index.js")
+        try home.file("Dev/app/target/debug/app")
+        try git(repo, "init", "-q", "-b", "main")
+        try git(repo, "add", "package.json")
+        try git(repo, "commit", "-qm", "init")
+        for name in ["old", "dirty", "fresh"] {
+            try git(repo, "worktree", "add", "-q", "-b", name, home.root.appending(path: ".t3/worktrees/app/\(name)").path)
+        }
+        try home.file(".t3/worktrees/app/dirty/scratch.txt")
+        for name in ["old", "dirty"] {
+            try backdate(repo.appending(path: ".git/worktrees/\(name)/index"), days: 60)
+            try backdate(home.root.appending(path: ".t3/worktrees/app/\(name)"), days: 60)
+        }
+        try backdate(repo.appending(path: ".git/index"), days: 60)
+        try backdate(repo, days: 60)
+
+        let groups = DeveloperScanner.scan(home.locations, reporter: ScanReporter())
+
+        #expect(groups.map(\.id) == ["worktrees", "node"])
+        let worktrees = try #require(groups.first).items.sorted { $0.name < $1.name }
+        #expect(worktrees.map(\.name) == ["app/dirty", "app/fresh", "app/old"])
+        #expect(worktrees.map(\.isRecommended) == [false, false, true])
+        #expect(worktrees[0].note?.contains("uncommitted changes") == true)
+        #expect(groups[1].items.map(\.name) == ["app/node_modules"])
+        #expect(groups[1].items.map(\.isRecommended) == [true])
+    }
+
+    @Test func removesACleanWorktreeButGitKeepsADirtyOne() throws {
+        let home = try FixtureHome()
+        let repo = home.root.appending(path: "Dev/app")
+        try home.file("Dev/app/README", bytes: 10)
+        try git(repo, "init", "-q", "-b", "main")
+        try git(repo, "add", "README")
+        try git(repo, "commit", "-qm", "init")
+        let clean = home.root.appending(path: "Dev/app-clean")
+        let dirty = home.root.appending(path: "Dev/app-dirty")
+        try git(repo, "worktree", "add", "-q", "-b", "clean", clean.path)
+        try git(repo, "worktree", "add", "-q", "-b", "dirty", dirty.path)
+        try home.file("Dev/app-dirty/README", bytes: 20, fill: 9)
+
+        let report = Disposer(locations: home.locations).dispose(
+            [CleanupItem(url: clean, size: 1, isRecommended: true), CleanupItem(url: dirty, size: 1, isRecommended: true)],
+            as: .removeGitWorktree
+        )
+
+        #expect(report.removed == [clean])
+        #expect(report.failures.map(\.url) == [dirty])
+        #expect(!FileManager.default.fileExists(atPath: clean.path))
+        #expect(FileManager.default.fileExists(atPath: dirty.appending(path: "README").path))
+        let list = try Command.git(["-C", repo.path, "worktree", "list"])
+        #expect(!list.contains("app-clean"))
+        #expect(list.contains("app-dirty"))
+    }
+}

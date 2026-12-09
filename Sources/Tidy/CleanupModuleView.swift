@@ -383,7 +383,12 @@ private struct ItemRow: View {
                 Text(item.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if showsDate, let date = item.date {
+                if let note = item.note {
+                    Text([note, item.date.map { "last used \($0.relativeDescription)" }].compactMap { $0 }.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else if showsDate, let date = item.date {
                     Text("Last used \(date.relativeDescription)")
                         .font(.caption)
                         .foregroundStyle(.secondary)

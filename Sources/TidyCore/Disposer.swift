@@ -48,6 +48,12 @@ public struct Disposer: Sendable {
                 case .moveToTrash:
                     try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
                     report.trashedBytes += item.size
+                case .removeGitWorktree:
+                    try Self.removeWorktree(item.url)
+                    report.freedBytes += item.size
+                case .deleteSimulator:
+                    try Command.run("/usr/bin/xcrun", ["simctl", "delete", item.url.lastPathComponent])
+                    report.freedBytes += item.size
                 }
                 report.removed.append(item.url)
             } catch {
@@ -62,7 +68,25 @@ public struct Disposer: Sendable {
         return report
     }
 
+    /// A worktree whose folder is gone is listed by its record in `<repo>/.git/worktrees`, which `prune` clears.
+    private static func removeWorktree(_ url: URL) throws {
+        let path = url.path
+        if let marker = path.range(of: "/.git/worktrees/") {
+            try Command.git(["-C", String(path[..<marker.lowerBound]), "worktree", "prune"])
+            if FileManager.default.fileExists(atPath: path) {
+                throw Command.Failure(message: "Git kept this record. Run git worktree prune in the repo to see why.")
+            }
+            return
+        }
+        guard let admin = DeveloperScanner.adminDir(forWorktreeGitFile: url.appending(path: ".git")),
+              let marker = admin.path.range(of: "/.git/worktrees/") else {
+            throw Command.Failure(message: "This folder isn't a git worktree.")
+        }
+        try Command.git(["-C", String(admin.path[..<marker.lowerBound]), "worktree", "remove", path])
+    }
+
     private static func describe(_ error: Error) -> String {
+        if let failure = error as? Command.Failure { return failure.message }
         let nsError = error as NSError
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.domain == NSPOSIXErrorDomain {
             switch Int32(underlying.code) {

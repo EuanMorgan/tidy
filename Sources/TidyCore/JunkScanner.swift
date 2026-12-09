@@ -34,6 +34,9 @@ public enum JunkScanner {
         "JetBrains",
     ]
 
+    static let systemCategories = ["caches", "logs", "downloads", "mail"]
+    static let developerCategories = ["xcode", "developer"]
+
     static let categories: [JunkCategory] = [
         JunkCategory(
             id: "caches", title: "App caches",
@@ -85,7 +88,16 @@ public enum JunkScanner {
     ]
 
     public static func scan(_ locations: Locations, reporter: ScanReporter) -> [CleanupGroup] {
-        categories.compactMap { category in
+        scan(locations, categories: systemCategories, reporter: reporter)
+    }
+
+    /// Caches Smart Scan can clean without asking: the system junk plus Xcode data and package manager caches.
+    public static func scanEverything(_ locations: Locations, reporter: ScanReporter) -> [CleanupGroup] {
+        scan(locations, categories: systemCategories + developerCategories, reporter: reporter)
+    }
+
+    static func scan(_ locations: Locations, categories ids: [String], reporter: ScanReporter) -> [CleanupGroup] {
+        categories.filter { ids.contains($0.id) }.compactMap { category in
             let items = category.sources.flatMap { items(for: $0, in: locations, reporter: reporter) }
             guard !items.isEmpty else { return nil }
             return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: category.disposal, items: items)

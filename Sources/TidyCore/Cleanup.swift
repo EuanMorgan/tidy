@@ -20,6 +20,11 @@ public struct Locations: Sendable {
         return Locations(home: home, applicationFolders: [URL(fileURLWithPath: "/Applications"), home.appending(path: "Applications")])
     }
 
+    /// False for a fixture home. Scans of things outside the home folder, such as simulators, only run for the real one.
+    public var isRealHome: Bool {
+        home.path == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+    }
+
     public func inHome(_ relativePath: String) -> URL {
         home.appending(path: relativePath)
     }
@@ -30,6 +35,10 @@ public enum Disposal: Sendable {
     case delete
     /// For the user's own files, so a mistake can be undone from the Trash.
     case moveToTrash
+    /// `git worktree remove`, which refuses a worktree with uncommitted changes.
+    case removeGitWorktree
+    /// `xcrun simctl delete`, for simulators whose runtime is gone.
+    case deleteSimulator
 }
 
 public struct CleanupItem: Identifiable, Hashable, Sendable {
@@ -38,13 +47,16 @@ public struct CleanupItem: Identifiable, Hashable, Sendable {
     public let name: String
     public let size: Int64
     public let date: Date?
+    /// A short status line, such as a worktree's branch.
+    public let note: String?
     public let isRecommended: Bool
 
-    public init(url: URL, name: String? = nil, size: Int64, date: Date? = nil, isRecommended: Bool) {
+    public init(url: URL, name: String? = nil, size: Int64, date: Date? = nil, note: String? = nil, isRecommended: Bool) {
         self.url = url
         self.name = name ?? url.lastPathComponent
         self.size = size
         self.date = date
+        self.note = note
         self.isRecommended = isRecommended
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import TidyCore
 
 enum Module: String, CaseIterable, Identifiable {
-    case dashboard, junk, trash, largeFiles, duplicates, uninstaller, startup, spaceLens
+    case dashboard, junk, trash, largeFiles, duplicates, developer, uninstaller, startup, spaceLens
 
     enum Section: String, CaseIterable {
         case overview = "Overview"
@@ -16,7 +16,7 @@ enum Module: String, CaseIterable, Identifiable {
     var section: Section {
         switch self {
         case .dashboard: .overview
-        case .junk, .trash, .largeFiles, .duplicates: .cleanup
+        case .junk, .trash, .largeFiles, .duplicates, .developer: .cleanup
         case .uninstaller, .startup: .apps
         case .spaceLens: .storage
         }
@@ -29,6 +29,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .trash: "Trash"
         case .largeFiles: "Large and Old Files"
         case .duplicates: "Duplicates"
+        case .developer: "Developer"
         case .uninstaller: "Uninstaller"
         case .startup: "Startup Items"
         case .spaceLens: "Space Lens"
@@ -42,6 +43,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .trash: "Files you've thrown away still take up space until the Trash is emptied."
         case .largeFiles: "Big files you may have forgotten, sorted by size."
         case .duplicates: "Identical copies of the same file, compared byte for byte."
+        case .developer: "Old git worktrees, node_modules and build folders, Xcode data and package caches."
         case .uninstaller: "Remove apps along with the settings and caches they leave behind."
         case .startup: "Background helpers that start when you log in."
         case .spaceLens: "See what's taking up space, folder by folder."
@@ -55,6 +57,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .trash: "trash"
         case .largeFiles: "doc.text.magnifyingglass"
         case .duplicates: "square.on.square"
+        case .developer: "chevron.left.forwardslash.chevron.right"
         case .uninstaller: "xmark.app"
         case .startup: "power"
         case .spaceLens: "chart.pie"
@@ -68,6 +71,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .trash: Palette(start: Color(hex: 0x9BB3C9), end: Color(hex: 0x5B6B8C))
         case .largeFiles: Palette(start: Color(hex: 0xFFB347), end: Color(hex: 0xFF5E62))
         case .duplicates: Palette(start: Color(hex: 0xA78BFA), end: Color(hex: 0x6366F1))
+        case .developer: Palette(start: Color(hex: 0x34D399), end: Color(hex: 0x0F766E))
         case .uninstaller: Palette(start: Color(hex: 0xFDE047), end: Color(hex: 0xF59E0B))
         case .startup: Palette(start: Color(hex: 0xA3E635), end: Color(hex: 0x16A34A))
         case .spaceLens: Palette(start: Color(hex: 0x22D3EE), end: Color(hex: 0xA855F7))
@@ -84,7 +88,7 @@ struct CleanupKind: Sendable {
     let emptyMessage: String
 
     static let smartScan = CleanupKind(
-        scan: { JunkScanner.scan($0, reporter: $1) + JunkScanner.scanTrash($0, reporter: $1) },
+        scan: { JunkScanner.scanEverything($0, reporter: $1) + JunkScanner.scanTrash($0, reporter: $1) },
         scanLabel: "Run Smart Scan", actionLabel: "Clean", doneLabel: "Cleaned",
         emptyMessage: "No junk found. Your Mac is already tidy."
     )
@@ -105,6 +109,9 @@ struct CleanupKind: Sendable {
             CleanupKind(scan: { DuplicateFinder.scan($0, minimumSize: 1 << 20, reporter: $1) }, scanLabel: "Find duplicates",
                         actionLabel: "Move to Trash", doneLabel: "Moved to Trash",
                         emptyMessage: "No duplicate files over 1 MB.")
+        case .developer:
+            CleanupKind(scan: { DeveloperScanner.scan($0, reporter: $1) }, scanLabel: "Scan developer files", actionLabel: "Clean", doneLabel: "Cleaned",
+                        emptyMessage: "No old worktrees, build folders or developer caches found.")
         case .dashboard, .uninstaller, .startup, .spaceLens:
             nil
         }

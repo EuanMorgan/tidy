@@ -60,7 +60,7 @@ struct ContentView: View {
         case .uninstaller: UninstallerView()
         case .startup: StartupItemsView()
         case .spaceLens: SpaceLensView()
-        case .junk, .trash, .largeFiles, .duplicates:
+        case .junk, .trash, .largeFiles, .duplicates, .developer:
             if let session = model.session(for: model.selection) {
                 CleanupModuleView(module: model.selection, session: session)
             }
