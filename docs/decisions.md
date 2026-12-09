@@ -17,3 +17,14 @@ Tidy is a simple way to keep up with a Mac's health and storage. These decisions
 10. A build folder counts only when its project file sits beside it, it isn't a checkout, and git tracks nothing inside it.
 11. Large Files and Duplicates leave git repositories out, so they never offer a file git tracks.
 12. Launch options for checks and demos: `-TidyHome <path>` points every scan at a fixture home, `-TidyModule <name>` opens a module, `-TidyAutoScan YES` scans on open, `-TidyAutoClean YES` cleans the ticked items when a scan finishes, and `-look midnight|system` picks the look. `scripts/e2e.sh` uses them, because macOS won't let a background-launched app take focus for a click.
+
+## Round two: easy to see, mostly automatic, full health
+
+13. One screen. Opening Tidy shows health, free space, one "ready to clean" total and a **Tidy up** button, with the last scan already done. The modules sit behind **Details** (the sidebar is hidden until asked for).
+14. Automatic cleaning covers only things that rebuild themselves: app caches, logs, Xcode build data, package manager caches, and node_modules and build folders in projects untouched for 30 days. That is every ticked item in a group marked automatic. Worktrees, simulators, old downloads, Mail attachments, duplicates, large files, the Trash and apps always wait for the user.
+15. Tidy starts at login as a menu bar item with no window and no Dock icon. Opening it from Finder or the menu bar shows the window.
+16. Fans are read only. On this M4 MacBook Pro Tidy reads the fan and temperatures without admin rights, and a fan write returns "not privileged". There is no privileged helper (decision 4 stands).
+17. Health covers CPU load per core with the busiest apps, GPU load, memory in use with pressure and swap, temperatures (CPU, GPU, battery, SSD) and fan speed, disk space with read and write speed, network upload and download speed, and battery charge, health, cycles, power draw and time left. Each is one small card on the home screen with detail one click away.
+18. The menu bar shows one item: an icon with free space. Settings can add up to three more small figures from CPU, memory, temperature and network. Clicking opens one panel with the whole picture and **Tidy up**.
+19. Automatic cleaning runs once a day when the Mac is idle and plugged in, and straight away when free space drops below 20 GB (at most once an hour).
+20. Routine cleans send no notification. The panel shows a line such as "Cleaned 4.2 GB this morning". A notification goes out only when free space is under 20 GB after a clean, memory pressure is red for 5 minutes, or the CPU is over 95°C for 5 minutes.
