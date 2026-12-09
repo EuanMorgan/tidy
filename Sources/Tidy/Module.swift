@@ -87,9 +87,9 @@ struct CleanupKind: Sendable {
     let doneLabel: String
     let emptyMessage: String
 
-    static let smartScan = CleanupKind(
-        scan: { JunkScanner.scanEverything($0, reporter: $1) + JunkScanner.scanTrash($0, reporter: $1) },
-        scanLabel: "Run Smart Scan", actionLabel: "Clean", doneLabel: "Cleaned",
+    static let home = CleanupKind(
+        scan: { await Housekeeping.scan($0, reporter: $1) },
+        scanLabel: "Check again", actionLabel: "Tidy up", doneLabel: "Cleaned",
         emptyMessage: "No junk found. Your Mac is already tidy."
     )
 

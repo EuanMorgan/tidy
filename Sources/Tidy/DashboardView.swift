@@ -11,7 +11,7 @@ struct DashboardView: View {
                 header
                 FullDiskAccessBanner()
                 HStack(alignment: .top, spacing: 20) {
-                    SmartScanCard(session: model.smartScan)
+                    TidyUpCard(session: model.home)
                         .frame(maxWidth: .infinity)
                     StorageCard(reading: model.health.reading)
                         .frame(width: 300)
@@ -26,13 +26,11 @@ struct DashboardView: View {
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                ToolsRow()
             }
             .padding(32)
             .frame(maxWidth: 1000)
             .frame(maxWidth: .infinity)
-        }
-        .task {
-            if model.autoScan, case .idle = model.smartScan.phase { model.smartScan.scan(model.locations) }
         }
     }
 
@@ -40,7 +38,7 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(Host.current().localizedName ?? "My Mac")
                 .font(.system(size: 34, weight: .bold, design: .rounded))
-            Text("macOS \(ProcessInfo.processInfo.operatingSystemVersionString.replacingOccurrences(of: "Version ", with: "")), on for \(uptimeText(model.health.reading.uptime))")
+            Text(model.housekeeper.statusLine)
                 .font(.title3)
                 .foregroundStyle(.secondary)
         }
@@ -69,7 +67,7 @@ private struct CardTitle: View {
     }
 }
 
-private struct SmartScanCard: View {
+private struct TidyUpCard: View {
     let session: CleanupSession
     @Environment(AppModel.self) private var model
     @State private var isReviewing = false
@@ -150,9 +148,9 @@ private struct SmartScanCard: View {
 
     private var title: String {
         switch session.phase {
-        case .idle: "Smart Scan"
-        case .scanning: "Scanning…"
-        case .review(let groups): groups.isEmpty ? "Nothing to clean" : "Junk found"
+        case .idle: "Tidy up"
+        case .scanning: "Checking your Mac…"
+        case .review(let groups): groups.isEmpty ? "All tidy" : "Ready to clean"
         case .cleaning: "Cleaning…"
         case .done: "All tidy"
         }
@@ -160,9 +158,9 @@ private struct SmartScanCard: View {
 
     private var detail: String {
         switch session.phase {
-        case .idle: "Checks caches, logs, build files and the Trash in one go. Nothing is removed until you choose Clean."
+        case .idle: "Checks caches, logs, old build folders and the Trash in one go."
         case .scanning: session.progress.currentPath
-        case .review(let groups): groups.isEmpty ? "No junk found. Your Mac is already tidy." : "\(Bytes.string(session.selectedBytes)) is ticked and safe to remove."
+        case .review(let groups): groups.isEmpty ? "Nothing to clean right now." : "Caches, logs, old build folders and the Trash. All of it is safe to remove."
         case .cleaning: "Removing the items you ticked."
         case .done(let report): "Freed \(Bytes.string(report.freedBytes)).\(report.failures.isEmpty ? "" : " \(report.failures.count) items couldn't be removed.")"
         }
@@ -172,7 +170,7 @@ private struct SmartScanCard: View {
         HStack {
             switch session.phase {
             case .idle, .done:
-                Button("Run Smart Scan") { session.scan(model.locations) }
+                Button("Check again") { session.scan(model.locations) }
                     .buttonStyle(.glassProminent)
                     .tint(palette.end)
                     .controlSize(.large)
@@ -182,7 +180,7 @@ private struct SmartScanCard: View {
                     .controlSize(.large)
             case .review(let groups):
                 if !groups.isEmpty {
-                    Button("Clean \(Bytes.string(session.selectedBytes))") { session.clean(model.locations) }
+                    Button("Tidy up \(Bytes.string(session.selectedBytes))") { session.clean(model.locations) }
                         .buttonStyle(.glassProminent)
                         .tint(palette.end)
                         .controlSize(.large)
@@ -191,7 +189,7 @@ private struct SmartScanCard: View {
                         .buttonStyle(.glass)
                         .controlSize(.large)
                 } else {
-                    Button("Scan again") { session.scan(model.locations) }
+                    Button("Check again") { session.scan(model.locations) }
                         .buttonStyle(.glass)
                         .controlSize(.large)
                 }
@@ -200,6 +198,29 @@ private struct SmartScanCard: View {
             }
         }
         .padding(.top, 4)
+    }
+}
+
+private struct ToolsRow: View {
+    @Environment(AppModel.self) private var model
+    private let tools: [Module] = [.developer, .largeFiles, .duplicates, .spaceLens, .uninstaller, .startup]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("More tools")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                ForEach(tools) { module in
+                    Button { model.selection = module } label: {
+                        Label { Text(module.title) } icon: { Image(systemName: module.symbol).foregroundStyle(module.palette.gradient) }
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .help(module.blurb)
+                }
+            }
+        }
     }
 }
 

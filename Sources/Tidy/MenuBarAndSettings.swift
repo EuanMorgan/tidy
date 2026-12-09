@@ -2,12 +2,50 @@ import AppKit
 import SwiftUI
 import TidyCore
 
+enum MenuBarFigure: String, CaseIterable, Identifiable {
+    case cpu, memory
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .cpu: "Processor"
+        case .memory: "Memory"
+        }
+    }
+
+    func text(_ reading: HealthReading) -> String {
+        switch self {
+        case .cpu: "CPU \(Int((reading.cpuUsage * 100).rounded()))%"
+        case .memory: "RAM \(Int((Double(reading.memoryUsed) / Double(max(1, reading.memoryTotal)) * 100).rounded()))%"
+        }
+    }
+
+    static let limit = 3
+
+    static func chosen(_ stored: String) -> [MenuBarFigure] {
+        stored.split(separator: ",").compactMap { MenuBarFigure(rawValue: String($0)) }
+    }
+}
+
 struct MenuBarLabel: View {
-    let health: HealthMonitor
+    @Environment(AppModel.self) private var model
+    @AppStorage("menuBarExtras") private var extras = ""
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let free = health.reading.diskTotal > 0 ? Double(health.reading.diskFree) / Double(health.reading.diskTotal) : 1
-        Image(systemName: free < 0.1 ? "exclamationmark.circle" : "sparkles")
+        let reading = model.health.reading
+        HStack(spacing: 4) {
+            Image(systemName: reading.diskFree < Housekeeping.lowSpace ? "exclamationmark.circle" : "sparkles")
+            Text(([Bytes.string(reading.diskFree)] + MenuBarFigure.chosen(extras).map { $0.text(reading) }).joined(separator: "  "))
+                .monospacedDigit()
+        }
+        .onAppear {
+            model.openMainWindow = {
+                openWindow(id: "main")
+                NSApp.activate()
+            }
+        }
     }
 }
 
@@ -30,14 +68,21 @@ struct MenuBarPanel: View {
                 meter("Battery", symbol: "battery.75percent", value: Double(battery.percent) / 100, text: "\(battery.percent)%, health \(Int((battery.health * 100).rounded()))%", palette: Module.startup.palette)
             }
             Divider()
+            PanelTidyUp(session: model.home)
+            Text(model.housekeeper.statusLine)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider()
             HStack {
                 Button("Open Tidy") {
                     openWindow(id: "main")
                     NSApp.activate()
                 }
-                .buttonStyle(.glassProminent)
-                .tint(Module.dashboard.palette.end)
+                .buttonStyle(.glass)
                 Spacer()
+                SettingsLink { Text("Settings") }
+                    .buttonStyle(.borderless)
                 Button("Quit") { NSApp.terminate(nil) }
                     .buttonStyle(.borderless)
             }
@@ -69,10 +114,68 @@ struct MenuBarPanel: View {
     }
 }
 
+private struct PanelTidyUp: View {
+    let session: CleanupSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(headline).font(.headline)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            switch session.phase {
+            case .review(let groups) where !groups.isEmpty:
+                Button("Tidy up") { session.clean(model.locations) }
+                    .buttonStyle(.glassProminent)
+                    .tint(Module.dashboard.palette.end)
+                    .disabled(session.selection.isEmpty)
+            case .scanning, .cleaning:
+                ProgressView().controlSize(.small)
+            default:
+                Button("Check") { session.scan(model.locations) }
+                    .buttonStyle(.glass)
+            }
+        }
+    }
+
+    private var headline: String {
+        switch session.phase {
+        case .idle: "Not checked yet"
+        case .scanning: "Checking…"
+        case .review(let groups): groups.isEmpty ? "All tidy" : "\(Bytes.string(session.selectedBytes)) ready to clean"
+        case .cleaning: "Cleaning…"
+        case .done(let report): "Freed \(Bytes.string(report.freedBytes))"
+        }
+    }
+
+    private var detail: String {
+        switch session.phase {
+        case .review(let groups) where !groups.isEmpty: "Caches, logs, old build folders and the Trash"
+        case .done(let report) where report.trashedBytes > 0: "Empty the Trash to free the rest."
+        default: ""
+        }
+    }
+}
+
 struct SettingsView: View {
     @AppStorage("look") private var look: Look = .system
     @AppStorage("largeFileMinimumMB") private var largeFileMinimumMB = 100
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
+    @AppStorage("menuBarExtras") private var extras = ""
+    @State private var startAtLogin = LoginItem.isEnabled
+
+    private var chosen: [MenuBarFigure] { MenuBarFigure.chosen(extras) }
+
+    private func extraBinding(_ figure: MenuBarFigure) -> Binding<Bool> {
+        Binding {
+            chosen.contains(figure)
+        } set: { on in
+            let next = on ? chosen + [figure] : chosen.filter { $0 != figure }
+            extras = next.map(\.rawValue).joined(separator: ",")
+        }
+    }
 
     var body: some View {
         Form {
@@ -87,6 +190,16 @@ struct SettingsView: View {
                 ForEach([50, 100, 250, 500, 1000], id: \.self) { Text(Bytes.string(Int64($0) * 1_000_000)).tag($0) }
             }
             Toggle("Show Tidy in the menu bar", isOn: $showMenuBarMonitor)
+            LabeledContent("Also show in the menu bar") {
+                VStack(alignment: .leading) {
+                    ForEach(MenuBarFigure.allCases) { figure in
+                        Toggle(figure.title, isOn: extraBinding(figure))
+                            .disabled(!chosen.contains(figure) && chosen.count >= MenuBarFigure.limit)
+                    }
+                }
+            }
+            Toggle("Start Tidy when you log in", isOn: $startAtLogin)
+                .onChange(of: startAtLogin) { LoginItem.set(startAtLogin) }
         }
         .formStyle(.grouped)
         .frame(width: 440)

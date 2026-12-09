@@ -28,3 +28,4 @@ Tidy is a simple way to keep up with a Mac's health and storage. These decisions
 18. The menu bar shows one item: an icon with free space. Settings can add up to three more small figures from CPU, memory, temperature and network. Clicking opens one panel with the whole picture and **Tidy up**.
 19. Automatic cleaning runs once a day when the Mac is idle and plugged in, and straight away when free space drops below 20 GB (at most once an hour).
 20. Routine cleans send no notification. The panel shows a line such as "Cleaned 4.2 GB this morning". A notification goes out only when free space is under 20 GB after a clean, memory pressure is red for 5 minutes, or the CPU is over 95°C for 5 minutes.
+21. `-TidyAutoScan YES` and a fixture home (`-TidyHome`) also switch the scheduled clean off, so screenshot and test runs never clean the real home folder on their own. `-TidyBackground YES` is what the login agent passes, and it opens no window.

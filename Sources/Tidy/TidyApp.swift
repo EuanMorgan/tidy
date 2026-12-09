@@ -1,9 +1,29 @@
 import SwiftUI
 import TidyCore
 
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if model.locations.isRealHome, !UserDefaults.standard.bool(forKey: "loginItemSetUp") {
+            LoginItem.set(true)
+            UserDefaults.standard.set(true, forKey: "loginItemSetUp")
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { model.openMainWindow?() }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
 @main
 struct TidyApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    private var model: AppModel { delegate.model }
     @AppStorage("look") private var look: Look = .system
     @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
 
@@ -16,12 +36,14 @@ struct TidyApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 760)
+        .defaultLaunchBehavior(model.isBackgroundLaunch ? .suppressed : .presented)
 
         MenuBarExtra(isInserted: $showMenuBarMonitor) {
             MenuBarPanel()
                 .environment(model)
         } label: {
-            MenuBarLabel(health: model.health)
+            MenuBarLabel()
+                .environment(model)
         }
         .menuBarExtraStyle(.window)
 
@@ -35,9 +57,11 @@ struct TidyApp: App {
 struct ContentView: View {
     @Environment(AppModel.self) private var model
 
+    @State private var columns: NavigationSplitViewVisibility = .detailOnly
+
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             Sidebar(selection: $model.selection)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 228, max: 260)
         } detail: {
@@ -49,7 +73,14 @@ struct ContentView: View {
             }
             .animation(.smooth(duration: 0.25), value: model.selection)
         }
-        .onAppear { NSApp.activate() }
+        .onAppear {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate()
+        }
+        .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        .onChange(of: model.selection, initial: true) {
+            withAnimation(.smooth) { columns = model.selection == .dashboard ? .detailOnly : .all }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshAccess()
         }

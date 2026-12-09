@@ -124,7 +124,8 @@ final class AppModel {
     let locations: Locations
     var selection: Module
     let health = HealthMonitor()
-    let smartScan = CleanupSession(kind: .smartScan)
+    let home = CleanupSession(kind: .home)
+    let housekeeper = Housekeeper()
     let uninstaller = UninstallerModel()
     let spaceLens = SpaceLensModel()
     private var sessions: [Module: CleanupSession] = [:]
@@ -135,9 +136,24 @@ final class AppModel {
         locations = Locations.current(homeOverride: defaults.string(forKey: "TidyHome"))
         selection = defaults.string(forKey: "TidyModule").flatMap(Module.init(rawValue:)) ?? .dashboard
         health.start()
+        home.scan(locations)
+        if locations.isRealHome, !autoScan { housekeeper.start(model: self) }
     }
 
-    /// True when launched with `-TidyAutoScan YES`, which starts each module's scan on open. Used for screenshots and demos.
+    /// True when launched at login by the background agent, which opens no window.
+    var isBackgroundLaunch: Bool { UserDefaults.standard.bool(forKey: "TidyBackground") }
+
+    var openMainWindow: (() -> Void)?
+
+    func refreshHome() {
+        switch home.phase {
+        case .scanning, .cleaning: break
+        default: home.scan(locations)
+        }
+    }
+
+    /// True when launched with `-TidyAutoScan YES`, which starts each module's scan on open. Used for screenshots and demos,
+    /// so it also turns the scheduled clean off.
     var autoScan: Bool { UserDefaults.standard.bool(forKey: "TidyAutoScan") }
 
     /// True when launched with `-TidyAutoClean YES`, which cleans the ticked items as soon as a scan finishes.
