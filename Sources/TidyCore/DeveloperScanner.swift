@@ -94,7 +94,6 @@ public enum DeveloperScanner {
         let marker: String
     }
 
-    /// Walks the project folders once, noting worktree records and build folders without measuring them yet.
     static func findCandidates(_ locations: Locations, reporter: ScanReporter) -> (worktreeAdminDirs: Set<String>, artifacts: [ArtifactCandidate]) {
         var worktreeAdminDirs: Set<String> = []
         var artifacts: [ArtifactCandidate] = []

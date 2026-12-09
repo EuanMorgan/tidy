@@ -70,7 +70,6 @@ enum Bytes {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    /// Splits "12.4 GB" into its number and unit so the number can be set large.
     static func parts(_ bytes: Int64) -> (value: String, unit: String) {
         let text = string(bytes)
         guard let space = text.lastIndex(of: " ") ?? text.lastIndex(of: "\u{00A0}") else { return (text, "") }

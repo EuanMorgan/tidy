@@ -25,7 +25,6 @@ public struct LaunchItem: Identifiable, Hashable, Sendable {
     public let isEnabled: Bool
     public let isRunning: Bool
 
-    /// The app or tool the item starts, for showing an icon and a readable name.
     public var programName: String {
         guard let program else { return label }
         if let app = program.range(of: ".app/") {
