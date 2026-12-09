@@ -101,7 +101,8 @@ final class CleanupSession {
 @MainActor @Observable
 final class HealthMonitor {
     private(set) var reading = HealthReading()
-    private(set) var cpuHistory: [Double] = []
+    /// The last two minutes of readings, oldest first, for the charts.
+    private(set) var history: [HealthReading] = []
     private let sampler = HealthSampler()
     private var timer: Timer?
 
@@ -115,7 +116,7 @@ final class HealthMonitor {
 
     private func sample() {
         reading = sampler.sample()
-        cpuHistory = Array((cpuHistory + [reading.cpuUsage]).suffix(60))
+        history = Array((history + [reading]).suffix(60))
     }
 }
 

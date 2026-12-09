@@ -3,7 +3,7 @@ import SwiftUI
 import TidyCore
 
 enum MenuBarFigure: String, CaseIterable, Identifiable {
-    case cpu, memory
+    case cpu, memory, temperature, network
 
     var id: Self { self }
 
@@ -11,6 +11,8 @@ enum MenuBarFigure: String, CaseIterable, Identifiable {
         switch self {
         case .cpu: "Processor"
         case .memory: "Memory"
+        case .temperature: "Temperature"
+        case .network: "Network"
         }
     }
 
@@ -18,6 +20,8 @@ enum MenuBarFigure: String, CaseIterable, Identifiable {
         switch self {
         case .cpu: "CPU \(Int((reading.cpuUsage * 100).rounded()))%"
         case .memory: "RAM \(Int((Double(reading.memoryUsed) / Double(max(1, reading.memoryTotal)) * 100).rounded()))%"
+        case .temperature: degrees(reading.thermals?.cpu)
+        case .network: "↓\(rate(reading.networkInRate))"
         }
     }
 
@@ -64,6 +68,12 @@ struct MenuBarPanel: View {
             meter("Processor", symbol: "cpu", value: reading.cpuUsage, text: "\(Int((reading.cpuUsage * 100).rounded()))%", palette: Palette(start: Color(hex: 0x5EEAD4), end: Color(hex: 0x22C55E)))
             meter("Memory", symbol: "memorychip", value: fraction(reading.memoryUsed, reading.memoryTotal), text: "\(Bytes.string(reading.memoryUsed)) of \(Bytes.string(reading.memoryTotal))", palette: Palette(start: Color(hex: 0xA78BFA), end: Color(hex: 0xEC4899)))
             meter("Storage", symbol: "internaldrive", value: fraction(reading.diskUsed, reading.diskTotal), text: "\(Bytes.string(reading.diskFree)) free", palette: Module.spaceLens.palette)
+            HStack {
+                figure("thermometer.medium", degrees(reading.thermals?.cpu), "CPU")
+                figure("fan", fanText(reading.thermals?.fans.first).replacingOccurrences(of: "Fan ", with: ""), "fan")
+                figure("arrow.down", rate(reading.networkInRate), "down")
+                figure("arrow.up", rate(reading.networkOutRate), "up")
+            }
             if let battery = reading.battery {
                 meter("Battery", symbol: "battery.75percent", value: Double(battery.percent) / 100, text: "\(battery.percent)%, health \(Int((battery.health * 100).rounded()))%", palette: Module.startup.palette)
             }
@@ -89,6 +99,15 @@ struct MenuBarPanel: View {
         }
         .padding(16)
         .frame(width: 300)
+    }
+
+    private func figure(_ symbol: String, _ value: String, _ caption: String) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: symbol).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(caption).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func fraction(_ part: Int64, _ whole: Int64) -> Double {

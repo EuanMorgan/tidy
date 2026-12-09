@@ -12,6 +12,7 @@ final class Housekeeper {
     private(set) var lastFreed: Int64 = Int64(UserDefaults.standard.integer(forKey: "lastAutoFreed"))
     private(set) var isCleaning = false
     private var memoryTight = SustainedCondition(duration: 300)
+    private var runningHot = SustainedCondition(duration: 300)
     private var lowSpaceNotified: Date?
     private var timer: Timer?
     private var ticks = 0
@@ -31,6 +32,9 @@ final class Housekeeper {
         let reading = model.health.reading
         if memoryTight.update(reading.memoryPressure == .critical, at: .now) {
             notify("Memory is very tight", "Quitting an app you aren't using will speed your Mac up.")
+        }
+        if runningHot.update(reading.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue, at: .now) {
+            notify("Your Mac has been running hot", "macOS has been slowing it down for 5 minutes. \(reading.topProcesses.first.map { "\($0.name) is the busiest app." } ?? "")")
         }
         ticks += 1
         guard ticks % 10 == 1, !isCleaning, reading.diskTotal > 0 else { return }
