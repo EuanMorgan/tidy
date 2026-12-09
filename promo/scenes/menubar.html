@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit/style.css"><link rel="stylesheet" href="promo.css"></head>
+<body data-ambient>
+<style>
+  .bar { position: absolute; left: 0; top: 0; width: 1920px; height: 64px; display: flex; align-items: center; gap: 36px; padding: 0 36px; z-index: 10;
+    background: #ffffff14; box-shadow: 0 1px 0 #ffffff22; font-size: 32px; font-weight: 500; }
+  .bar .menus { display: flex; gap: 36px; color: var(--ink-2); }
+  .bar .menus b { color: var(--ink); font-weight: 700; }
+  .bar .right { margin-left: auto; display: flex; align-items: center; gap: 36px; }
+  .bar .small { display: flex; align-items: center; gap: 10px; }
+  .bar svg { width: 30px; height: 30px; }
+  #pill { position: absolute; left: 50%; top: 430px; translate: -50% 0; display: flex; align-items: center; gap: 30px; padding: 34px 64px; border-radius: 40px;
+    background: #ffffff12; border: 2px solid #ffffff26; box-shadow: 0 30px 70px #0008; font-size: 96px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #pill svg { width: 96px; height: 96px; color: var(--brand); }
+  .extra { color: var(--ink-2); }
+  .mock { position: absolute; right: 60px; top: 90px; font-size: 32px; color: var(--ink-2); }
+</style>
+<div class="bar" data-at="0.3" data-anim="drop">
+  <div class="menus"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span></div>
+  <div class="right"><span class="small"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 3 L11.6 9.4 L18 11 L11.6 12.6 L10 19 L8.4 12.6 L2 11 L8.4 9.4 Z M19 1.5 L19.8 4.2 L22.5 5 L19.8 5.8 L19 8.5 L18.2 5.8 L15.5 5 L18.2 4.2 Z"/></svg> 57.88 GB</span><span>Wed 9 Dec&nbsp;&nbsp;17:30</span></div>
+</div>
+<div class="mock" data-at="0.3" data-anim="fade">Menu bar drawn to match the app</div>
+<div id="pill" data-at="0.9" data-anim="pop"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 3 L11.6 9.4 L18 11 L11.6 12.6 L10 19 L8.4 12.6 L2 11 L8.4 9.4 Z M19 1.5 L19.8 4.2 L22.5 5 L19.8 5.8 L19 8.5 L18.2 5.8 L15.5 5 L18.2 4.2 Z"/></svg><span>57.88 GB</span><span class="extra" data-at="4.2" data-anim="left">CPU 8%&nbsp;&nbsp;74°C</span></div>
+<div class="cap" data-words="1.4" data-out="4.2">Free space sits in <em>your menu bar.</em></div>
+<div class="cap" data-words="4.8">Add CPU or temperature <em>if you like.</em></div>
+<script src="../kit/icons.js"></script><script src="../kit/anim.js"></script></body></html>

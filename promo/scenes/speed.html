@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit/style.css"><link rel="stylesheet" href="promo.css"></head>
+<body data-ambient>
+<style>
+  .chart { position: absolute; left: 200px; top: 250px; width: 1520px; }
+  .chart h2 { font-size: 56px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 50px; }
+  .row { display: flex; align-items: center; gap: 30px; height: 120px; font-size: 40px; font-weight: 700; }
+  .row .label { width: 200px; color: var(--ink-2); }
+  .row .bar { height: 76px; border-radius: 20px; }
+  .row .val { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .old { background: #ffffff2e; width: 1200px; }
+  .new { background: linear-gradient(90deg, var(--brand), var(--tidy-blue)); width: 388px; }
+</style>
+<div class="chart">
+  <h2 data-at="0.3" data-anim="fade">Checking a full Mac</h2>
+  <div class="row"><span class="label">Before</span><i class="bar old" data-at="0.6" data-anim="wipe" data-dur="0.8"></i><span class="val" data-at="1.2" data-anim="fade">49.8 s</span></div>
+  <div class="row"><span class="label">Now</span><i class="bar new" data-at="1.8" data-anim="wipe" data-dur="0.5"></i><span class="val" data-at="2.1" data-anim="fade"><em class="good">16.1 s</em></span></div>
+</div>
+<div class="cap" data-words="2.4">A full check now takes <em class="good">16 seconds.</em></div>
+<script src="../kit/icons.js"></script><script src="../kit/anim.js"></script></body></html>

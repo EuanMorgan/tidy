@@ -1,0 +1,24 @@
+/* Tidy's look, not zeroheight's: the app's midnight background and its dashboard gradient. */
+:root {
+  --band: 0px;
+  --night: #0c0d26;
+  --brand: #5eead4;
+  --accent: #5eead4;
+  --tidy-blue: #3b82f6;
+  --zh-color-message-informative-foreground: #3b82f6;
+  --good: #4ade80;
+  --heavy: system-ui, -apple-system, sans-serif;
+  --text: system-ui, -apple-system, sans-serif;
+}
+html, body { background: linear-gradient(180deg, #14163a, #0c0d26); }
+.band { display: none; }
+.progress { background: transparent; }
+.progress i { background: linear-gradient(90deg, var(--brand), var(--tidy-blue)); }
+.frame { background: transparent; }
+.app { filter: drop-shadow(0 30px 60px #000a) drop-shadow(0 4px 10px #0008); }
+.kicker { position: absolute; left: 60px; top: 50px; z-index: 46; font-size: 32px; font-weight: 600; color: var(--ink-2); }
+.hero { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 30; }
+.hero img { width: 260px; height: 260px; filter: drop-shadow(0 24px 50px #0009); }
+.hero h1 { font-size: 150px; font-weight: 800; letter-spacing: -0.04em; margin-top: 26px; line-height: 1; }
+.hero p { font-size: 54px; font-weight: 600; color: var(--ink-2); margin-top: 26px; letter-spacing: -0.01em; }
+.grad { background: linear-gradient(90deg, var(--brand), var(--tidy-blue)); -webkit-background-clip: text; color: transparent; }

@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../kit/style.css"><link rel="stylesheet" href="promo.css"></head>
+<body data-ambient>
+<div class="flow" data-cols="3" data-rows="3">
+  <div class="node" id="daily" data-cell="0,0.5" data-at="0.6" data-anim="pop">Every day<small>when idle and plugged in</small></div>
+  <div class="node" id="low" data-cell="0,1.5" data-at="1.2" data-anim="pop">Under 20 GB free<small>at most once an hour</small></div>
+  <div class="node" id="clean" data-cell="1,1" data-at="2.1" data-anim="pop" data-hl="3.6,5.4">Tidy cleans</div>
+  <div class="node good" id="caches" data-cell="2,0" data-at="4.8" data-anim="pop">Caches and logs<small>untouched for a day</small></div>
+  <div class="node good" id="builds" data-cell="2,1" data-at="5.7" data-anim="pop">Build folders<small>projects idle 30 days</small></div>
+  <div class="node muted" id="files" data-cell="2,2" data-at="9.3" data-anim="pop">Your files and the Trash</div>
+  <i class="arrow" data-from="daily" data-to="clean" data-at="1.8"></i>
+  <i class="arrow" data-from="low" data-to="clean" data-at="1.8"></i>
+  <i class="arrow good" data-from="clean" data-to="caches" data-at="4.5"></i>
+  <i class="arrow good" data-from="clean" data-to="builds" data-at="5.4"></i>
+  <i class="arrow dashed" data-from="clean" data-to="files" data-at="9.0" data-label="never" data-route="vh"></i>
+  <div class="packet" data-path="daily>clean" data-go="2.7" data-dur="0.9"></div>
+  <div class="packet good" data-path="clean>caches" data-go="6.6" data-dur="0.9"></div>
+</div>
+<div class="cap" data-words="0.9" data-out="4.2">Tidy cleans <em>on its own.</em></div>
+<div class="cap" data-words="4.8" data-out="8.7">Only things that <em class="good">rebuild themselves.</em></div>
+<div class="cap" data-words="9.6">Your files always <em>wait for you.</em></div>
+<script src="../kit/icons.js"></script><script src="../kit/anim.js"></script></body></html>

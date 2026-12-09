@@ -1,0 +1,231 @@
+{
+  "name": "tidy-promo",
+  "ticket": "Tidy",
+  "fps": 30,
+  "crf": 27,
+  "pace": "simple",
+  "bpm": 100,
+  "music": "music.wav",
+  "musicGain": -12,
+  "scenes": [
+    {
+      "id": "title",
+      "file": "title.html",
+      "duration": 4.8,
+      "mood": "calm",
+      "sfx": [
+        {
+          "at": 0,
+          "sfx": "reveal"
+        },
+        {
+          "at": 0.6,
+          "sfx": "pop"
+        },
+        {
+          "at": 1.2,
+          "sfx": "pop",
+          "pitch": 4
+        }
+      ],
+      "whoosh": false
+    },
+    {
+      "id": "home",
+      "file": "home.html",
+      "duration": 10.2,
+      "mood": "calm",
+      "sfx": [
+        {
+          "at": 0.3,
+          "sfx": "swish"
+        },
+        {
+          "at": 4.8,
+          "sfx": "swish",
+          "pitch": 2
+        },
+        {
+          "at": 6.0,
+          "sfx": "tick"
+        }
+      ]
+    },
+    {
+      "id": "tidyup",
+      "file": "tidyup.html",
+      "duration": 8.4,
+      "mood": "lift",
+      "hit": "4.5",
+      "sfx": [
+        {
+          "at": 2.1,
+          "sfx": "click"
+        },
+        {
+          "at": 4.5,
+          "sfx": "ding"
+        },
+        {
+          "at": 5.7,
+          "sfx": "tick",
+          "pitch": 4
+        }
+      ]
+    },
+    {
+      "id": "health",
+      "file": "health.html",
+      "duration": 9.6,
+      "mood": "calm",
+      "sfx": [
+        {
+          "at": 2.4,
+          "sfx": "swish"
+        }
+      ]
+    },
+    {
+      "id": "menubar",
+      "file": "menubar.html",
+      "duration": 7.8,
+      "mood": "calm",
+      "sfx": [
+        {
+          "at": 0.3,
+          "sfx": "swish",
+          "pitch": 2
+        },
+        {
+          "at": 0.9,
+          "sfx": "pop"
+        },
+        {
+          "at": 4.2,
+          "sfx": "pop",
+          "pitch": 7
+        }
+      ]
+    },
+    {
+      "id": "auto",
+      "file": "auto.html",
+      "duration": 12.6,
+      "mood": "rest",
+      "sfx": [
+        {
+          "at": 0.6,
+          "sfx": "pop"
+        },
+        {
+          "at": 1.2,
+          "sfx": "pop",
+          "pitch": 2
+        },
+        {
+          "at": 2.1,
+          "sfx": "pop",
+          "pitch": 4
+        },
+        {
+          "at": 2.7,
+          "sfx": "send"
+        },
+        {
+          "at": 4.8,
+          "sfx": "pop",
+          "pitch": 7
+        },
+        {
+          "at": 5.7,
+          "sfx": "pop",
+          "pitch": 9
+        },
+        {
+          "at": 6.6,
+          "sfx": "send",
+          "pitch": 2
+        },
+        {
+          "at": 9.3,
+          "sfx": "thud",
+          "gain": -6
+        }
+      ]
+    },
+    {
+      "id": "developer",
+      "file": "developer.html",
+      "duration": 7.2,
+      "mood": "lift",
+      "sfx": [
+        {
+          "at": 1.5,
+          "sfx": "tick"
+        },
+        {
+          "at": 4.2,
+          "sfx": "tick",
+          "pitch": 4
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "file": "tools.html",
+      "duration": 4.8,
+      "mood": "lift",
+      "sfx": [
+        {
+          "at": 0.3,
+          "sfx": "pop"
+        },
+        {
+          "at": 0.9,
+          "sfx": "pop",
+          "pitch": 4
+        }
+      ]
+    },
+    {
+      "id": "speed",
+      "file": "speed.html",
+      "duration": 5.4,
+      "mood": "lift",
+      "sfx": [
+        {
+          "at": 0.6,
+          "sfx": "pop"
+        },
+        {
+          "at": 1.8,
+          "sfx": "pop",
+          "pitch": 7
+        },
+        {
+          "at": 2.1,
+          "sfx": "ding",
+          "pitch": 2
+        }
+      ]
+    },
+    {
+      "id": "end",
+      "file": "end.html",
+      "duration": 4.2,
+      "mood": "calm",
+      "sfx": [
+        {
+          "at": 0,
+          "sfx": "reveal"
+        },
+        {
+          "at": 0.3,
+          "sfx": "pop",
+          "pitch": 4
+        }
+      ],
+      "whoosh": false
+    }
+  ]
+}
