@@ -15,8 +15,10 @@ public enum Housekeeping {
         return await DeveloperScanner.scanBuildFolders(locations, reporter: reporter) + junk
     }
 
-    public static func automaticSelection(_ groups: [CleanupGroup]) -> Set<URL> {
-        Set(groups.filter(\.isAutomatic).flatMap(\.items).filter(\.isRecommended).map(\.url))
+    /// Anything changed in the last day may belong to an app or build that is running right now, so it waits.
+    public static func automaticSelection(_ groups: [CleanupGroup], now: Date = .now) -> Set<URL> {
+        let dayAgo = now.addingTimeInterval(-86_400)
+        return Set(groups.flatMap(\.items).filter { $0.isAutomatic && $0.isRecommended && ($0.date ?? now) < dayAgo }.map(\.url))
     }
 
     /// Low space cleans at most hourly, so a disk that stays full isn't scanned over and over.

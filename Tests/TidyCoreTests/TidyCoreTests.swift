@@ -193,6 +193,28 @@ final class FixtureHome {
 }
 
 @Suite struct DisposerTests {
+    @Test func refusesAnythingReachedThroughALinkInsideHome() throws {
+        let home = try FixtureHome()
+        let precious = try home.file("Documents/thesis/draft.txt")
+        try FileManager.default.createSymbolicLink(at: home.root.appending(path: ".npm"), withDestinationURL: home.root.appending(path: "Documents"))
+        let throughLink = home.root.appending(path: ".npm/thesis")
+
+        let report = Disposer(locations: home.locations).dispose([CleanupItem(url: throughLink, size: 4096, isRecommended: true)], as: .delete)
+
+        #expect(report.failures.count == 1)
+        #expect(FileManager.default.fileExists(atPath: precious.path))
+    }
+
+    @Test func anItemAlreadyGoneFreesNothingAndIsNotAFailure() throws {
+        let home = try FixtureHome()
+        let gone = home.root.appending(path: "Library/Caches/com.gone.app")
+
+        let report = Disposer(locations: home.locations).dispose([CleanupItem(url: gone, size: 4096, isRecommended: true)], as: .delete)
+
+        #expect(report.freedBytes == 0)
+        #expect(report.failures.isEmpty)
+    }
+
     @Test func refusesAPathReachedThroughALinkOutOfHome() throws {
         let home = try FixtureHome()
         let outside = try FixtureHome()
@@ -416,6 +438,19 @@ final class FixtureHome {
         #expect(!groups.contains { $0.id == "rust" })
     }
 
+    @Test func aBuildFolderIsLeftOutWhenGitCannotSayWhatItTracks() async throws {
+        let home = try FixtureHome()
+        let project = home.root.appending(path: "Dev/web")
+        try home.file("Dev/web/package.json", bytes: 10)
+        try home.file("Dev/web/node_modules/pkg/index.js")
+        try Command.git(["-C", project.path, "init", "-q"])
+        try Data("not an index".utf8).write(to: project.appending(path: ".git/index"))
+
+        let groups = await DeveloperScanner.scan(home.locations, reporter: ScanReporter())
+
+        #expect(!groups.contains { $0.id == "node" })
+    }
+
     @Test func aRecentlyEditedSourceFileKeepsBuildFoldersUnticked() async throws {
         let home = try FixtureHome()
         let project = home.root.appending(path: "Dev/web")
@@ -443,14 +478,22 @@ final class FixtureHome {
     @Test func theScheduledCleanTakesOnlyDataThatRebuildsItself() async throws {
         let home = try FixtureHome()
         try home.file("Library/Caches/com.acme.app/data.bin")
+        try home.file("Library/Caches/com.busy.app/data.bin")
         try home.file("Library/Logs/acme.log")
         try home.file(".gradle/caches/modules/lib.jar")
         try home.file(".Trash/old.zip")
         let download = try home.file("Downloads/movie.mov.crdownload")
         try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-3 * 86_400)], ofItemAtPath: download.path)
         try home.file("Dev/web/package.json", bytes: 10)
+        try home.file("Dev/web/package-lock.json", bytes: 10)
         try home.file("Dev/web/node_modules/pkg/index.js")
-        try backdateTree(home.root.appending(path: "Dev/web"), days: 60)
+        try home.file("Dev/loose/package.json", bytes: 10)
+        try home.file("Dev/loose/node_modules/pkg/index.js")
+        try home.file("Dev/tool/pyproject.toml", bytes: 10)
+        try home.file("Dev/tool/.venv/lib/site.py")
+        for path in ["Library/Caches/com.acme.app", "Library/Logs/acme.log", ".gradle", ".Trash", "Dev"] {
+            try backdateTree(home.root.appending(path: path), days: 60)
+        }
 
         let groups = await Housekeeping.scan(home.locations, reporter: ScanReporter())
         let names = Set(Housekeeping.automaticSelection(groups).map { $0.resolvingSymlinksInPath().path.replacingOccurrences(of: home.root.path + "/", with: "") })

@@ -50,14 +50,17 @@ public struct CleanupItem: Identifiable, Hashable, Sendable {
     /// A short status line, such as a worktree's branch.
     public let note: String?
     public let isRecommended: Bool
+    /// Data that rebuilds itself exactly, which the scheduled clean may remove when it is also ticked and untouched for a day.
+    public let isAutomatic: Bool
 
-    public init(url: URL, name: String? = nil, size: Int64, date: Date? = nil, note: String? = nil, isRecommended: Bool) {
+    public init(url: URL, name: String? = nil, size: Int64, date: Date? = nil, note: String? = nil, isRecommended: Bool, isAutomatic: Bool = false) {
         self.url = url
         self.name = name ?? url.lastPathComponent
         self.size = size
         self.date = date
         self.note = note
         self.isRecommended = isRecommended
+        self.isAutomatic = isAutomatic
     }
 }
 
@@ -70,17 +73,14 @@ public struct CleanupGroup: Identifiable, Sendable {
     public let items: [CleanupItem]
     /// Set for a set of duplicates, where at least one copy has to stay.
     public let keepsOne: Bool
-    /// Set for data that rebuilds itself. Tidy cleans its ticked items on a schedule without asking.
-    public let isAutomatic: Bool
 
-    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem], keepsOne: Bool = false, isAutomatic: Bool = false) {
+    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem], keepsOne: Bool = false) {
         self.id = id
         self.title = title
         self.summary = summary
         self.symbol = symbol
         self.disposal = disposal
         self.keepsOne = keepsOne
-        self.isAutomatic = isAutomatic
         self.items = keepsOne ? items : items.sorted { $0.size > $1.size }
     }
 

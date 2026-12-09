@@ -1,3 +1,4 @@
+import Synchronization
 import Foundation
 
 public struct DisposalReport: Sendable {
@@ -40,6 +41,14 @@ public struct Disposer: Sendable {
     /// Removes the ticked items group by group. An item inside a removed folder goes with it, and one inside a folder
     /// that failed is reported instead of being removed on its own.
     public func clean(_ groups: [CleanupGroup], selection: Set<URL>) -> DisposalReport {
+        Self.oneAtATime.withLock { _ in cleanNow(groups, selection: selection) }
+    }
+
+    /// The scheduled clean and a Tidy up click can land together. Running them in turn means the second one finds
+    /// what the first removed already gone.
+    private static let oneAtATime = Mutex(())
+
+    private func cleanNow(_ groups: [CleanupGroup], selection: Set<URL>) -> DisposalReport {
         let ticked = groups.flatMap { $0.itemsToRemove(selection) }
         let outermost = Set(ticked.outermost().map(\.url))
         var report = groups.reduce(into: DisposalReport()) { report, group in
@@ -56,6 +65,8 @@ public struct Disposer: Sendable {
         var report = DisposalReport()
         let policy = SafetyPolicy(locations: locations)
         for item in items {
+            var status = stat()
+            guard lstat(item.url.path, &status) == 0 else { continue }
             if let refusal = policy.refusal(for: item.url) {
                 report.failures.append(.init(url: item.url, reason: refusal))
                 continue
@@ -162,11 +173,13 @@ public struct SafetyPolicy: Sendable {
         guard isInside(path, home) else {
             return "This is outside your home folder, so Tidy leaves it alone."
         }
-        // A symlinked folder on the way, such as ~/.npm pointing at another disk, must not lead the removal out of home.
-        let resolvedParent = url.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath().path
+        // A linked folder on the way, such as ~/.npm pointing at another disk or at Documents, could lead the
+        // removal somewhere Tidy never scanned on purpose.
+        let parent = url.standardizedFileURL.deletingLastPathComponent().path
         let resolvedHome = locations.home.resolvingSymlinksInPath().path
-        guard resolvedParent == resolvedHome || isInside(resolvedParent, resolvedHome) else {
-            return "This is reached through a link that leads outside your home folder, so Tidy leaves it alone."
+        let expectedParent = resolvedHome + parent.dropFirst(home.count)
+        guard URL(fileURLWithPath: parent).resolvingSymlinksInPath().path.lowercased() == expectedParent.lowercased() else {
+            return "A folder on the way to this is a link, so Tidy leaves it alone."
         }
         // APFS is usually case-insensitive, so ~/library is the same folder as ~/Library.
         let relative = String(path.dropFirst(home.count + 1)).trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()

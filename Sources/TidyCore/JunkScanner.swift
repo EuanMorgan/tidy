@@ -103,20 +103,20 @@ public enum JunkScanner {
 
     static func scan(_ locations: Locations, categories ids: [String], reporter: ScanReporter) -> [CleanupGroup] {
         categories.filter { ids.contains($0.id) }.compactMap { category in
-            let items = category.sources.flatMap { items(for: $0, in: locations, reporter: reporter) }
+            let items = category.sources.flatMap { items(for: $0, in: locations, isAutomatic: category.isAutomatic, reporter: reporter) }
             guard !items.isEmpty else { return nil }
-            return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: category.disposal, items: items, isAutomatic: category.isAutomatic)
+            return CleanupGroup(id: category.id, title: category.title, summary: category.summary, symbol: category.symbol, disposal: category.disposal, items: items)
         }
     }
 
     public static func scanTrash(_ locations: Locations, reporter: ScanReporter) -> [CleanupGroup] {
         let source = JunkSource(folder: ".Trash", listing: .children(), isRecommended: true)
-        let items = items(for: source, in: locations, reporter: reporter)
+        let items = items(for: source, in: locations, isAutomatic: false, reporter: reporter)
         guard !items.isEmpty else { return [] }
         return [CleanupGroup(id: "trash", title: "Trash", summary: "Files you've already thrown away. Emptying the Trash frees their space.", symbol: "trash", disposal: .delete, items: items)]
     }
 
-    private static func items(for source: JunkSource, in locations: Locations, reporter: ScanReporter) -> [CleanupItem] {
+    private static func items(for source: JunkSource, in locations: Locations, isAutomatic: Bool, reporter: ScanReporter) -> [CleanupItem] {
         let folder = locations.inHome(source.folder)
         let candidates: [URL]
         switch source.listing {
@@ -139,11 +139,10 @@ public enum JunkScanner {
         return candidates.compactMap { url in
             if Task.isCancelled { return nil }
             reporter.visited(url.path)
-            let size = FileWalker.allocatedSize(of: url)
+            let (size, newest) = FileWalker.usage(of: url)
             guard size > 0 else { return nil }
             reporter.found(size)
-            let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            return CleanupItem(url: url, size: size, date: modified, isRecommended: source.isRecommended)
+            return CleanupItem(url: url, size: size, date: newest, isRecommended: source.isRecommended, isAutomatic: isAutomatic && source.isRecommended)
         }
     }
 }

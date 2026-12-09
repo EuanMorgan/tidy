@@ -65,15 +65,23 @@ public enum FileWalker {
     }
 
     public static func allocatedSize(of url: URL) -> Int64 {
+        usage(of: url).size
+    }
+
+    /// The space a file or folder takes and the newest change anywhere inside it.
+    public static func usage(of url: URL) -> (size: Int64, newest: Date?) {
         var total: Int64 = 0
+        var newest: Date?
         walk(url) { event in
             switch event {
-            case .file(let entry), .enterDirectory(let entry): total += entry.allocatedSize
+            case .file(let entry), .enterDirectory(let entry):
+                total += entry.allocatedSize
+                newest = max(newest ?? entry.modified, entry.modified)
             case .exitDirectory: break
             }
             return .proceed
         }
-        return total
+        return (total, newest)
     }
 
     private static func makeEntry(_ entry: FTSENT) -> FileEntry {

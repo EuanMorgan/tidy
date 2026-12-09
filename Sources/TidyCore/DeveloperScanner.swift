@@ -13,6 +13,9 @@ public enum DeveloperScanner {
         let groupID: String
         let folderNames: Set<String>
         let markers: [String]
+        /// A file beside the folder that pins its exact contents, so a rebuild gives back the same thing. Without one
+        /// the folder only goes when the user ticks it. Empty means never automatic.
+        var pins: [String] = []
     }
 
     struct ArtifactGroup {
@@ -23,10 +26,12 @@ public enum DeveloperScanner {
     }
 
     static let artifactRules = [
-        ArtifactRule(groupID: "node", folderNames: ["node_modules"], markers: ["package.json"]),
-        ArtifactRule(groupID: "jsbuild", folderNames: [".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".expo"], markers: ["package.json"]),
-        ArtifactRule(groupID: "rust", folderNames: ["target"], markers: ["Cargo.toml"]),
-        ArtifactRule(groupID: "swift", folderNames: [".build"], markers: ["Package.swift"]),
+        ArtifactRule(groupID: "node", folderNames: ["node_modules"], markers: ["package.json"],
+                     pins: ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"]),
+        ArtifactRule(groupID: "jsbuild", folderNames: [".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".expo"], markers: ["package.json"],
+                     pins: ["package.json"]),
+        ArtifactRule(groupID: "rust", folderNames: ["target"], markers: ["Cargo.toml"], pins: ["Cargo.lock"]),
+        ArtifactRule(groupID: "swift", folderNames: [".build"], markers: ["Package.swift"], pins: ["Package.resolved"]),
         ArtifactRule(groupID: "python", folderNames: [".venv", "venv"], markers: ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile"]),
         ArtifactRule(groupID: "cocoapods", folderNames: ["Pods"], markers: ["Podfile"]),
         ArtifactRule(groupID: "gradle", folderNames: [".gradle"], markers: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]),
@@ -83,16 +88,17 @@ public enum DeveloperScanner {
             guard size > 0 else { return nil }
             reporter.found(size)
             let active = lastActivity(of: candidate.project)
+            let pinned = candidate.pins.contains { FileManager.default.fileExists(atPath: candidate.project.appending(path: $0).path) }
             return (candidate.groupID, CleanupItem(
                 url: candidate.folder, name: "\(candidate.project.lastPathComponent)/\(candidate.folder.lastPathComponent)", size: size, date: active,
                 note: candidate.project.path.replacingOccurrences(of: locations.home.path, with: "~"),
-                isRecommended: active < idleCutoff
+                isRecommended: active < idleCutoff, isAutomatic: pinned && active < idleCutoff
             ))
         }
         let artifactsByGroup = Dictionary(grouping: artifacts, by: \.0)
         return artifactGroups.compactMap { group in
             artifactsByGroup[group.id].map {
-                CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: $0.map(\.1), isAutomatic: true)
+                CleanupGroup(id: group.id, title: group.title, summary: group.summary, symbol: group.symbol, disposal: .delete, items: $0.map(\.1))
             }
         }
     }
@@ -102,6 +108,7 @@ public enum DeveloperScanner {
         let folder: URL
         let project: URL
         let marker: String
+        let pins: [String]
     }
 
     static func findCandidates(_ locations: Locations, reporter: ScanReporter) -> (worktreeAdminDirs: Set<String>, artifacts: [ArtifactCandidate]) {
@@ -124,7 +131,7 @@ public enum DeveloperScanner {
                 let project = entry.url.deletingLastPathComponent()
                 if let rule = artifactRules.first(where: { $0.folderNames.contains(entry.name) }),
                    let marker = rule.markers.first(where: { FileManager.default.fileExists(atPath: project.appending(path: $0).path) }) {
-                    artifacts.append(ArtifactCandidate(groupID: rule.groupID, folder: entry.url, project: project, marker: marker))
+                    artifacts.append(ArtifactCandidate(groupID: rule.groupID, folder: entry.url, project: project, marker: marker, pins: rule.pins))
                     return .skipDescendants
                 }
                 // Hidden folders and dependency folders without a project file beside them hold nothing Tidy cleans.
@@ -218,8 +225,14 @@ public enum DeveloperScanner {
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: candidate.project.appending(path: marker).path, isDirectory: &isDirectory), !isDirectory.boolValue,
               !fm.fileExists(atPath: candidate.folder.appending(path: ".git").path) else { return false }
-        let tracked = try? Command.git(["--no-optional-locks", "-C", candidate.project.path, "ls-files", "--", candidate.folder.lastPathComponent])
-        return tracked?.isEmpty ?? true
+        do {
+            return try Command.git(["--no-optional-locks", "-C", candidate.project.path, "ls-files", "--", candidate.folder.lastPathComponent]).isEmpty
+        } catch let failure as Command.Failure {
+            // Outside a repo nothing is tracked. Any other git error, such as a corrupt index, leaves the answer unknown.
+            return failure.message.contains("not a git repository")
+        } catch {
+            return false
+        }
     }
 
     static func unavailableSimulatorIDs() -> Set<String> {
