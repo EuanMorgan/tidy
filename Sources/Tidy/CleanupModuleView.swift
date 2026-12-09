@@ -140,10 +140,16 @@ private struct EmptyResult: View {
                     .font(.system(size: 64, weight: .semibold))
                     .foregroundStyle(module.palette.gradient)
             }
-            HeroText(title: "All clear", detail: session.kind.emptyMessage)
+            if model.hasFullDiskAccess {
+                HeroText(title: "All clear", detail: session.kind.emptyMessage)
+            } else {
+                HeroText(title: "Nothing found yet", detail: "macOS hides some folders, such as the Trash, until Tidy has Full Disk Access.")
+            }
             Button("Scan again") { session.scan(model.locations) }
                 .buttonStyle(.glass)
                 .controlSize(.large)
+            FullDiskAccessBanner()
+                .frame(maxWidth: 560)
         }
     }
 }
