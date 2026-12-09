@@ -26,6 +26,12 @@ enum Command {
 
     @discardableResult
     static func git(_ arguments: [String]) throws -> String {
-        try run("/usr/bin/git", arguments)
+        try run(gitPath, arguments)
     }
+
+    /// `/usr/bin/git` is a stub that looks up the real git on every call, which costs more than a short git command.
+    private static let gitPath: String = {
+        let found = (try? run("/usr/bin/xcrun", ["-f", "git"]))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return FileManager.default.isExecutableFile(atPath: found) ? found : "/usr/bin/git"
+    }()
 }
