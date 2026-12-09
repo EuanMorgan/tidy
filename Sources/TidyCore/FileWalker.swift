@@ -1,0 +1,96 @@
+import Darwin
+import Foundation
+
+public struct FileEntry: Sendable {
+    public let path: String
+    public let name: String
+    public let depth: Int
+    public let allocatedSize: Int64
+    public let modified: Date
+    public let accessed: Date
+    public let created: Date
+    /// Device and inode together identify hard links, which share their data.
+    public let fileID: FileID
+
+    public var url: URL { URL(fileURLWithPath: path) }
+}
+
+public struct FileID: Hashable, Sendable {
+    let device: Int32
+    let inode: UInt64
+}
+
+public enum WalkEvent {
+    case enterDirectory(FileEntry)
+    case file(FileEntry)
+    case exitDirectory(FileEntry)
+}
+
+public enum WalkDecision {
+    case proceed
+    case skipDescendants
+}
+
+/// Walks a tree with fts, which is several times faster than FileManager's enumerator on large trees.
+/// It never follows symlinks or crosses onto other volumes.
+public enum FileWalker {
+    public static func walk(_ root: URL, _ visit: (WalkEvent) -> WalkDecision) {
+        // FTS_NOCHDIR matters: fts otherwise changes the process-wide working directory, which breaks concurrent walks.
+        let options = FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV
+        let rootPath = strdup(root.path)
+        defer { free(rootPath) }
+        var paths: [UnsafeMutablePointer<CChar>?] = [rootPath, nil]
+        guard let fts = fts_open(&paths, options, nil) else { return }
+        defer { fts_close(fts) }
+
+        var visited = 0
+        while let node = fts_read(fts) {
+            visited += 1
+            if visited % 2048 == 0, Task.isCancelled { return }
+            let entry = node.pointee
+            switch Int32(entry.fts_info) {
+            case FTS_D:
+                if visit(.enterDirectory(makeEntry(entry))) == .skipDescendants {
+                    fts_set(fts, node, FTS_SKIP)
+                }
+            case FTS_DP:
+                _ = visit(.exitDirectory(makeEntry(entry)))
+            case FTS_F, FTS_SL, FTS_SLNONE, FTS_DEFAULT:
+                _ = visit(.file(makeEntry(entry)))
+            default:
+                continue
+            }
+        }
+    }
+
+    public static func allocatedSize(of url: URL) -> Int64 {
+        var total: Int64 = 0
+        walk(url) { event in
+            switch event {
+            case .file(let entry), .enterDirectory(let entry): total += entry.allocatedSize
+            case .exitDirectory: break
+            }
+            return .proceed
+        }
+        return total
+    }
+
+    private static func makeEntry(_ entry: FTSENT) -> FileEntry {
+        let path = String(cString: entry.fts_path)
+        let stat = entry.fts_statp?.pointee
+        return FileEntry(
+            path: path,
+            name: (path as NSString).lastPathComponent,
+            depth: Int(entry.fts_level),
+            allocatedSize: stat.map { Int64($0.st_blocks) * 512 } ?? 0,
+            modified: stat.map { date($0.st_mtimespec) } ?? .distantPast,
+            accessed: stat.map { date($0.st_atimespec) } ?? .distantPast,
+            created: stat.map { date($0.st_birthtimespec) } ?? .distantPast,
+            fileID: FileID(device: stat?.st_dev ?? 0, inode: stat?.st_ino ?? 0)
+        )
+    }
+
+    private static func date(_ spec: timespec) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(spec.tv_sec) + TimeInterval(spec.tv_nsec) / 1_000_000_000)
+    }
+}

@@ -1,0 +1,96 @@
+import Foundation
+import Synchronization
+
+/// Where Tidy looks. The home folder can point at a fixture folder so scans and cleans can be tried without touching real files.
+public struct Locations: Sendable {
+    public let home: URL
+    public let applicationFolders: [URL]
+
+    public init(home: URL, applicationFolders: [URL]) {
+        self.home = home.standardizedFileURL
+        self.applicationFolders = applicationFolders.map(\.standardizedFileURL)
+    }
+
+    public static func current(homeOverride: String?) -> Locations {
+        if let homeOverride, !homeOverride.isEmpty {
+            let home = URL(fileURLWithPath: (homeOverride as NSString).expandingTildeInPath)
+            return Locations(home: home, applicationFolders: [home.appending(path: "Applications")])
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return Locations(home: home, applicationFolders: [URL(fileURLWithPath: "/Applications"), home.appending(path: "Applications")])
+    }
+
+    public func inHome(_ relativePath: String) -> URL {
+        home.appending(path: relativePath)
+    }
+}
+
+public enum Disposal: Sendable {
+    /// For data that rebuilds itself, such as caches and logs. Space is freed straight away.
+    case delete
+    /// For the user's own files, so a mistake can be undone from the Trash.
+    case moveToTrash
+}
+
+public struct CleanupItem: Identifiable, Hashable, Sendable {
+    public var id: URL { url }
+    public let url: URL
+    public let name: String
+    public let size: Int64
+    public let date: Date?
+    public let isRecommended: Bool
+
+    public init(url: URL, name: String? = nil, size: Int64, date: Date? = nil, isRecommended: Bool) {
+        self.url = url
+        self.name = name ?? url.lastPathComponent
+        self.size = size
+        self.date = date
+        self.isRecommended = isRecommended
+    }
+}
+
+public struct CleanupGroup: Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let summary: String
+    public let symbol: String
+    public let disposal: Disposal
+    public let items: [CleanupItem]
+
+    public init(id: String, title: String, summary: String, symbol: String, disposal: Disposal, items: [CleanupItem]) {
+        self.id = id
+        self.title = title
+        self.summary = summary
+        self.symbol = symbol
+        self.disposal = disposal
+        self.items = items.sorted { $0.size > $1.size }
+    }
+
+    public var size: Int64 { items.reduce(0) { $0 + $1.size } }
+}
+
+/// Shared between a scan running in the background and the UI that polls it.
+public final class ScanReporter: Sendable {
+    public struct Snapshot: Sendable {
+        public var filesVisited = 0
+        public var bytesFound: Int64 = 0
+        public var currentPath = ""
+    }
+
+    private let state = Mutex(Snapshot())
+
+    public init() {}
+
+    public var snapshot: Snapshot { state.withLock { $0 } }
+
+    public func visited(_ path: String) {
+        state.withLock { snapshot in
+            snapshot.filesVisited += 1
+            if snapshot.filesVisited % 512 == 1 { snapshot.currentPath = path }
+        }
+    }
+
+    public func found(_ bytes: Int64) {
+        state.withLock { $0.bytesFound += bytes }
+    }
+}
