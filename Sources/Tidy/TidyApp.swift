@@ -9,8 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Registering the login agent starts it straight away, so a second copy can appear. Only one may run,
-        // because each would run its own scheduled clean.
-        if let identifier = Bundle.main.bundleIdentifier,
+        // because each would run its own scheduled clean. Test and demo launches never run it, so they may run alongside.
+        if model.locations.isRealHome, !model.autoScan, let identifier = Bundle.main.bundleIdentifier,
            let other = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first(where: { $0 != .current }) {
             if !model.isBackgroundLaunch {
                 DistributedNotificationCenter.default().postNotificationName(Self.openWindowRequest, object: nil, deliverImmediately: true)
