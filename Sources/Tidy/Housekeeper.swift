@@ -10,7 +10,9 @@ import UserNotifications
 final class Housekeeper {
     private(set) var lastClean: Date? = UserDefaults.standard.object(forKey: "lastAutoClean") as? Date
     private(set) var lastFreed: Int64 = Int64(UserDefaults.standard.integer(forKey: "lastAutoFreed"))
+    private(set) var lastFailures = UserDefaults.standard.integer(forKey: "lastAutoFailures")
     private(set) var isCleaning = false
+    private var lastTick: Date?
     private var memoryTight = SustainedCondition(duration: 300)
     private var runningHot = SustainedCondition(duration: 300)
     private var lowSpaceNotified: Date?
@@ -30,6 +32,12 @@ final class Housekeeper {
 
     private func tick(_ model: AppModel) {
         let reading = model.health.reading
+        // After sleep the two samples either side of the gap aren't five minutes of anything.
+        if let lastTick, Date.now.timeIntervalSince(lastTick) > 90 {
+            _ = memoryTight.update(false, at: .now)
+            _ = runningHot.update(false, at: .now)
+        }
+        lastTick = .now
         if memoryTight.update(reading.memoryPressure == .critical, at: .now) {
             notify("Memory is very tight", "Quitting an app you aren't using will speed your Mac up.")
         }
@@ -37,27 +45,37 @@ final class Housekeeper {
             notify("Your Mac has been running hot", "macOS has been slowing it down for 5 minutes. \(reading.topProcesses.first.map { "\($0.name) is the busiest app." } ?? "")")
         }
         ticks += 1
-        guard ticks % 10 == 1, !isCleaning, reading.diskTotal > 0 else { return }
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        let onPower = reading.battery?.isPluggedIn ?? true
-        if Housekeeping.due(now: .now, lastClean: lastClean, freeBytes: reading.diskFree, idleSeconds: idle, onPower: onPower) != nil {
-            clean(model)
-        }
+        guard ticks % 10 == 1, !isCleaning, !isUserCleaning(model), dueNow(model) != nil else { return }
+        clean(model)
     }
 
+    private func isUserCleaning(_ model: AppModel) -> Bool {
+        if case .cleaning = model.home.phase { true } else { false }
+    }
+
+    private func dueNow(_ model: AppModel) -> Housekeeping.Trigger? {
+        let reading = model.health.reading
+        guard reading.diskTotal > 0 else { return nil }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        return Housekeeping.due(now: .now, lastClean: lastClean, freeBytes: reading.diskFree, idleSeconds: idle, onPower: reading.battery?.isPluggedIn ?? true)
+    }
+
+    /// The scan can take a minute, so the conditions are checked again before anything is removed.
     func clean(_ model: AppModel) {
         isCleaning = true
         let locations = model.locations
         Task {
-            let report = await Task.detached(priority: .utility) {
-                let groups = await Housekeeping.scan(locations, reporter: ScanReporter())
-                return Disposer(locations: locations).clean(groups, selection: Housekeeping.automaticSelection(groups))
-            }.value
-            isCleaning = false
+            defer { isCleaning = false }
+            let groups = await Task.detached(priority: .utility) { await Housekeeping.scan(locations, reporter: ScanReporter()) }.value
+            guard dueNow(model) != nil else { return }
+            let selection = Housekeeping.automaticSelection(groups)
+            let report = await Task.detached(priority: .utility) { Disposer(locations: locations).clean(groups, selection: selection) }.value
             lastClean = .now
             lastFreed = report.freedBytes
+            lastFailures = report.failures.count
             UserDefaults.standard.set(lastClean, forKey: "lastAutoClean")
             UserDefaults.standard.set(Int(lastFreed), forKey: "lastAutoFreed")
+            UserDefaults.standard.set(lastFailures, forKey: "lastAutoFailures")
             model.refreshHome()
             if let free = try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
                free < Housekeeping.lowSpace, lowSpaceNotified.map({ Date.now.timeIntervalSince($0) > 86_400 }) ?? true {
@@ -77,7 +95,8 @@ final class Housekeeper {
     var statusLine: String {
         guard let lastClean else { return "Tidy cleans caches, logs and old build folders on its own once a day." }
         let when = lastClean.formatted(.relative(presentation: .named))
-        return lastFreed > 0 ? "Cleaned \(Bytes.string(lastFreed)) on its own \(when)." : "Checked on its own \(when). Nothing needed cleaning."
+        let failed = lastFailures > 0 ? " \(lastFailures) items couldn't be removed." : ""
+        return (lastFreed > 0 ? "Cleaned \(Bytes.string(lastFreed)) on its own \(when)." : "Checked on its own \(when). Nothing needed cleaning.") + failed
     }
 }
 
@@ -87,7 +106,13 @@ enum LoginItem {
 
     static var isEnabled: Bool { service.status == .enabled }
 
-    static func set(_ enabled: Bool) {
-        if enabled { try? service.register() } else { try? service.unregister() }
+    @discardableResult
+    static func set(_ enabled: Bool) -> Bool {
+        do {
+            if enabled { try service.register() } else { try service.unregister() }
+            return true
+        } catch {
+            return false
+        }
     }
 }

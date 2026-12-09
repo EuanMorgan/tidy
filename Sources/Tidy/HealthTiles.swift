@@ -35,8 +35,12 @@ struct HealthGrid: View {
                            series: normalised([history.map(\.networkInRate), history.map(\.networkOutRate)])) {
                     SeriesDetail(metric: .network, history: history, lines: [("Down", \.networkInRate), ("Up", \.networkOutRate)], format: rate)
                 }
-                HealthTile(metric: .uptime, value: uptimeText(reading.uptime), caption: reading.uptime > 7 * 86_400 ? "A restart clears memory and applies updates." : "Restarted recently",
-                           series: nil) { EmptyView() }
+                if reading.battery != nil {
+                    HealthTile(metric: .uptime, value: uptimeText(reading.uptime), caption: reading.uptime > 7 * 86_400 ? "A restart clears memory and applies updates." : "Restarted recently",
+                               series: nil) { EmptyView() }
+                } else {
+                    Color.clear
+                }
             }
         }
     }

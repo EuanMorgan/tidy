@@ -181,7 +181,6 @@ private struct PanelTidyUp: View {
 struct SettingsView: View {
     @AppStorage("look") private var look: Look = .system
     @AppStorage("largeFileMinimumMB") private var largeFileMinimumMB = 100
-    @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
     @AppStorage("menuBarExtras") private var extras = ""
     @State private var startAtLogin = LoginItem.isEnabled
 
@@ -208,7 +207,6 @@ struct SettingsView: View {
             Picker("Large files start at", selection: $largeFileMinimumMB) {
                 ForEach([50, 100, 250, 500, 1000], id: \.self) { Text(Bytes.string(Int64($0) * 1_000_000)).tag($0) }
             }
-            Toggle("Show Tidy in the menu bar", isOn: $showMenuBarMonitor)
             LabeledContent("Also show in the menu bar") {
                 VStack(alignment: .leading) {
                     ForEach(MenuBarFigure.allCases) { figure in

@@ -59,13 +59,14 @@ final class CleanupSession {
 
     func scan(_ locations: Locations) {
         scanTask?.cancel()
+        let declined = Set(groups.flatMap(\.items).filter(\.isRecommended).map(\.url)).subtracting(selection)
         phase = .scanning
         progress = .init()
         let scan = kind.scan
         scanTask = Task {
             let groups = await runScan(onProgress: { self.progress = $0 }) { await scan(locations, $0) }
             guard !Task.isCancelled else { return }
-            selection = Set(groups.flatMap(\.items).filter(\.isRecommended).map(\.url))
+            selection = Set(groups.flatMap(\.items).filter(\.isRecommended).map(\.url)).subtracting(declined)
             withAnimation(.smooth) { phase = .review(groups) }
         }
     }
@@ -146,6 +147,7 @@ final class AppModel {
 
     var openMainWindow: (() -> Void)?
 
+    /// Items the user unticked stay unticked across the refresh.
     func refreshHome() {
         switch home.phase {
         case .scanning, .cleaning: break

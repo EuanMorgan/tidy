@@ -5,9 +5,23 @@ import TidyCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
 
+    private static let openWindowRequest = Notification.Name("dev.tidy.Tidy.openWindow")
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if model.locations.isRealHome, !UserDefaults.standard.bool(forKey: "loginItemSetUp") {
-            LoginItem.set(true)
+        // Registering the login agent starts it straight away, so a second copy can appear. Only one may run,
+        // because each would run its own scheduled clean.
+        if let identifier = Bundle.main.bundleIdentifier,
+           let other = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first(where: { $0 != .current }) {
+            if !model.isBackgroundLaunch {
+                DistributedNotificationCenter.default().postNotificationName(Self.openWindowRequest, object: nil, deliverImmediately: true)
+                other.activate()
+            }
+            exit(0)
+        }
+        DistributedNotificationCenter.default().addObserver(forName: Self.openWindowRequest, object: nil, queue: .main) { [model] _ in
+            MainActor.assumeIsolated { model.openMainWindow?() }
+        }
+        if model.locations.isRealHome, !model.autoScan, !UserDefaults.standard.bool(forKey: "loginItemSetUp"), LoginItem.set(true) {
             UserDefaults.standard.set(true, forKey: "loginItemSetUp")
         }
     }
@@ -25,7 +39,6 @@ struct TidyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private var model: AppModel { delegate.model }
     @AppStorage("look") private var look: Look = .system
-    @AppStorage("showMenuBarMonitor") private var showMenuBarMonitor = true
 
     var body: some Scene {
         Window("Tidy", id: "main") {
@@ -37,8 +50,9 @@ struct TidyApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1120, height: 760)
         .defaultLaunchBehavior(model.isBackgroundLaunch ? .suppressed : .presented)
+        .restorationBehavior(.disabled)
 
-        MenuBarExtra(isInserted: $showMenuBarMonitor) {
+        MenuBarExtra {
             MenuBarPanel()
                 .environment(model)
         } label: {
