@@ -42,6 +42,10 @@ final class CleanupSession {
         self.kind = kind
     }
 
+    var isReviewing: Bool {
+        if case .review = phase { true } else { false }
+    }
+
     var groups: [CleanupGroup] {
         if case .review(let groups) = phase { groups } else { [] }
     }
@@ -145,6 +149,10 @@ final class AppModel {
 
     /// True when launched with `-TidyAutoScan YES`, which starts each module's scan on open. Used for screenshots and demos.
     var autoScan: Bool { UserDefaults.standard.bool(forKey: "TidyAutoScan") }
+
+    /// True when launched with `-TidyAutoClean YES`, which cleans the ticked items as soon as a scan finishes.
+    /// scripts/e2e.sh uses it against a fixture home, since macOS won't let a background-launched app take focus for a click.
+    var autoClean: Bool { UserDefaults.standard.bool(forKey: "TidyAutoClean") }
 
     func session(for module: Module) -> CleanupSession? {
         if let existing = sessions[module] { return existing }

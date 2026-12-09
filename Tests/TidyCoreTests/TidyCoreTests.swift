@@ -347,6 +347,21 @@ final class FixtureHome {
         #expect(item.note?.contains("ignored files such as .env, so it goes to the Trash") == true)
     }
 
+    @Test func aWorktreeWithAnIgnoredEnvFileGoesToTheTrashAndGitForgetsIt() throws {
+        let name = "tidy-test-\(UUID().uuidString)"
+        let checkout = try addWorktree(name)
+        try fixture.file("Dev/\(name)/.env", bytes: 20)
+        let inTrash = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".Trash/\(name)")
+        defer { try? FileManager.default.removeItem(at: inTrash) }
+
+        let report = remove(checkout)
+
+        #expect(report.removed == [checkout])
+        #expect(report.trashedBytes == 1)
+        #expect(FileManager.default.fileExists(atPath: inTrash.appending(path: ".env").path))
+        #expect(!(try git("worktree", "list")).contains(name))
+    }
+
     @Test func keepsAWorktreeWhoseDetachedCommitIsOnNoBranch() throws {
         let checkout = try addWorktree("experiment", detached: true)
         try fixture.file("Dev/experiment/idea.txt", bytes: 10)
