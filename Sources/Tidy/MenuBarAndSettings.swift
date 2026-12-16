@@ -2,13 +2,10 @@ import AppKit
 import SwiftUI
 import TidyCore
 
-enum MenuBarFigure: String, CaseIterable, Identifiable {
-    case cpu, memory, temperature, network
-
-    var id: Self { self }
-
+extension MenuBarFigure {
     var title: String {
         switch self {
+        case .freeSpace: "Free space"
         case .cpu: "Processor"
         case .memory: "Memory"
         case .temperature: "Temperature"
@@ -18,30 +15,26 @@ enum MenuBarFigure: String, CaseIterable, Identifiable {
 
     func text(_ reading: HealthReading) -> String {
         switch self {
+        case .freeSpace: "\(Bytes.string(reading.diskFree)) free"
         case .cpu: "CPU \(Int((reading.cpuUsage * 100).rounded()))%"
         case .memory: "RAM \(Int((Double(reading.memoryUsed) / Double(max(1, reading.memoryTotal)) * 100).rounded()))%"
         case .temperature: degrees(reading.thermals?.cpu)
         case .network: "↓\(rate(reading.networkInRate))"
         }
     }
-
-    static let limit = 3
-
-    static func chosen(_ stored: String) -> [MenuBarFigure] {
-        stored.split(separator: ",").compactMap { MenuBarFigure(rawValue: String($0)) }
-    }
 }
 
 struct MenuBarLabel: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("menuBarExtras") private var extras = ""
+    @AppStorage("menuBarFigures") private var stored = MenuBarFigure.defaultChoice
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let reading = model.health.reading
+        let figures = MenuBarFigure.shown(freeBytes: reading.diskFree, chosen: MenuBarFigure.chosen(stored))
         HStack(spacing: 4) {
-            Image(systemName: reading.diskFree < Housekeeping.lowSpace ? "exclamationmark.circle" : "sparkles")
-            Text(([Bytes.string(reading.diskFree)] + MenuBarFigure.chosen(extras).map { $0.text(reading) }).joined(separator: "  "))
+            Image(systemName: figures.contains(.freeSpace) ? "exclamationmark.triangle.fill" : "sparkles")
+            Text(figures.map { $0.text(reading) }.joined(separator: "  "))
                 .monospacedDigit()
         }
         .onAppear {
@@ -181,17 +174,15 @@ private struct PanelTidyUp: View {
 struct SettingsView: View {
     @AppStorage("look") private var look: Look = .system
     @AppStorage("largeFileMinimumMB") private var largeFileMinimumMB = 100
-    @AppStorage("menuBarExtras") private var extras = ""
+    @AppStorage("menuBarFigures") private var stored = MenuBarFigure.defaultChoice
     @AppStorage("startAtLogin") private var startAtLogin = true
 
-    private var chosen: [MenuBarFigure] { MenuBarFigure.chosen(extras) }
-
-    private func extraBinding(_ figure: MenuBarFigure) -> Binding<Bool> {
+    private func figureBinding(_ figure: MenuBarFigure) -> Binding<Bool> {
         Binding {
-            chosen.contains(figure)
+            MenuBarFigure.chosen(stored).contains(figure)
         } set: { on in
-            let next = on ? chosen + [figure] : chosen.filter { $0 != figure }
-            extras = next.map(\.rawValue).joined(separator: ",")
+            let chosen = MenuBarFigure.chosen(stored)
+            stored = (on ? chosen + [figure] : chosen.filter { $0 != figure }).map(\.rawValue).joined(separator: ",")
         }
     }
 
@@ -207,12 +198,15 @@ struct SettingsView: View {
             Picker("Large files start at", selection: $largeFileMinimumMB) {
                 ForEach([50, 100, 250, 500, 1000], id: \.self) { Text(Bytes.string(Int64($0) * 1_000_000)).tag($0) }
             }
-            LabeledContent("Also show in the menu bar") {
+            LabeledContent("Menu bar") {
                 VStack(alignment: .leading) {
-                    ForEach(MenuBarFigure.allCases) { figure in
-                        Toggle(figure.title, isOn: extraBinding(figure))
-                            .disabled(!chosen.contains(figure) && chosen.count >= MenuBarFigure.limit)
+                    ForEach(MenuBarFigure.optional) { figure in
+                        Toggle(figure.title, isOn: figureBinding(figure))
                     }
+                    Text("Processor always shows. Free space appears when under \(Bytes.string(Housekeeping.lowSpace)).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Toggle("Start Tidy when you log in", isOn: $startAtLogin)

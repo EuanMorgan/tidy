@@ -640,3 +640,19 @@ final class FixtureHome {
         #expect(condition.update(true, at: at(900)) == true)
     }
 }
+
+@Suite struct MenuBarFigureTests {
+    @Test func freeSpaceShowsOnlyWhenRunningOut() {
+        #expect(MenuBarFigure.shown(freeBytes: 19_999_999_999, chosen: []) == [.freeSpace, .cpu])
+        #expect(MenuBarFigure.shown(freeBytes: 20_000_000_000, chosen: []) == [.cpu])
+    }
+
+    @Test func chosenFiguresFollowCPUInAFixedOrder() {
+        let chosen = MenuBarFigure.chosen("temperature,cpu,freeSpace,bogus,memory")
+        #expect(MenuBarFigure.shown(freeBytes: 100_000_000_000, chosen: chosen) == [.cpu, .memory, .temperature])
+    }
+
+    @Test func memoryAndTemperatureAreOnUntilTurnedOff() {
+        #expect(MenuBarFigure.chosen(MenuBarFigure.defaultChoice) == [.memory, .temperature])
+    }
+}

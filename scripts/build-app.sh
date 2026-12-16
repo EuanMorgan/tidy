@@ -41,4 +41,11 @@ if [[ "${1:-}" == "--install" ]]; then
     rm -rf /Applications/Tidy.app
     cp -R "$app" /Applications/Tidy.app
     echo "Installed /Applications/Tidy.app"
+    # launchd pins a loaded agent to the binary it first started, so a new build only runs after a reload.
+    agent="gui/$(id -u)/dev.tidy.Tidy.login"
+    if launchctl print "$agent" >/dev/null 2>&1; then
+        launchctl bootout "$agent"
+        launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.tidy.Tidy.login.plist
+        echo "Restarted the login copy"
+    fi
 fi
