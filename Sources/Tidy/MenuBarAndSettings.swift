@@ -13,13 +13,34 @@ extension MenuBarFigure {
         }
     }
 
-    func text(_ reading: HealthReading) -> String {
+    var caption: String {
         switch self {
-        case .freeSpace: "\(Bytes.string(reading.diskFree)) free"
-        case .cpu: "CPU \(Int((reading.cpuUsage * 100).rounded()))%"
-        case .memory: "RAM \(Int((Double(reading.memoryUsed) / Double(max(1, reading.memoryTotal)) * 100).rounded()))%"
-        case .temperature: degrees(reading.thermals?.cpu)
-        case .network: "↓\(rate(reading.networkInRate))"
+        case .freeSpace: "FREE"
+        case .cpu: "CPU"
+        case .memory: "RAM"
+        case .temperature: "TEMP"
+        case .network: "DOWN"
+        }
+    }
+
+    func value(_ reading: HealthReading) -> String {
+        switch self {
+        case .freeSpace: Bytes.string(reading.diskFree)
+        case .cpu: "\(Int((reading.cpuUsage * 100).rounded()))%"
+        case .memory: "\(Int((Double(reading.memoryUsed) / Double(max(1, reading.memoryTotal)) * 100).rounded()))%"
+        case .temperature: reading.thermals?.cpu.map { "\(Int($0.rounded()))°" } ?? "–"
+        case .network: rate(reading.networkInRate)
+        }
+    }
+
+    /// The longest value the figure can show. Its column is this wide, so the menu bar item keeps one width as the
+    /// numbers change.
+    var widest: String {
+        switch self {
+        case .freeSpace: "888.88 MB"
+        case .cpu, .memory: "100%"
+        case .temperature: "100°"
+        case .network: "888 bytes/s"
         }
     }
 }
@@ -32,17 +53,39 @@ struct MenuBarLabel: View {
     var body: some View {
         let reading = model.health.reading
         let figures = MenuBarFigure.shown(freeBytes: reading.diskFree, chosen: MenuBarFigure.chosen(stored))
-        HStack(spacing: 4) {
+        Image(nsImage: Self.render(figures, reading))
+            .onAppear {
+                model.openMainWindow = {
+                    openWindow(id: "main")
+                    NSApp.activate()
+                }
+            }
+    }
+
+    /// Drawn as one image with a fixed column per figure. A text label grows and shrinks as numbers gain digits,
+    /// which shoves every menu bar item to its left.
+    private static func render(_ figures: [MenuBarFigure], _ reading: HealthReading) -> NSImage {
+        let content = HStack(spacing: 5) {
             Image(systemName: figures.contains(.freeSpace) ? "exclamationmark.triangle.fill" : "sparkles")
-            Text(figures.map { $0.text(reading) }.joined(separator: "  "))
-                .monospacedDigit()
-        }
-        .onAppear {
-            model.openMainWindow = {
-                openWindow(id: "main")
-                NSApp.activate()
+                .font(.system(size: 13))
+            ForEach(figures) { figure in
+                VStack(spacing: -1) {
+                    Text(figure.caption).font(.system(size: 8, weight: .semibold)).tracking(0.3)
+                    ZStack {
+                        Text(figure.widest).hidden()
+                        Text(figure.value(reading))
+                    }
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                }
             }
         }
+        .frame(height: 22)
+        .foregroundStyle(.black)
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        let image = renderer.nsImage ?? NSImage()
+        image.isTemplate = true
+        return image
     }
 }
 
