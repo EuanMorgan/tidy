@@ -20,6 +20,6 @@ scripts/build-app.sh --install   # builds Tidy.app and copies it to /Application
 swift test
 ```
 
-The app is ad-hoc signed, so macOS asks for Full Disk Access again after each rebuild.
+Run `scripts/make-signing-cert.sh` once before the first build. It adds a self-signed certificate to your login keychain, and builds signed with it keep their Full Disk Access. Without it the app is ad-hoc signed, and macOS forgets the access after each rebuild.
 
 [docs/decisions.md](docs/decisions.md) lists the design decisions.
