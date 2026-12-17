@@ -45,6 +45,8 @@ if [[ "${1:-}" == "--install" ]]; then
     agent="gui/$(id -u)/dev.tidy.Tidy.login"
     if launchctl print "$agent" >/dev/null 2>&1; then
         launchctl bootout "$agent"
+        # bootout returns before the agent is gone, and bootstrap fails while it is still there.
+        while launchctl print "$agent" >/dev/null 2>&1; do sleep 0.2; done
         launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.tidy.Tidy.login.plist
         echo "Restarted the login copy"
     fi
