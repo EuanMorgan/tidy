@@ -34,7 +34,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - "$app"
+# macOS ties Full Disk Access to the signature. The certificate from scripts/make-signing-cert.sh keeps it the
+# same across builds, where an ad-hoc signature changes with each one and loses the access.
+identity="Tidy Local Signing"
+security find-certificate -c "$identity" >/dev/null 2>&1 || identity=-
+codesign --force --sign "$identity" "$app"
 echo "Built $app"
 
 if [[ "${1:-}" == "--install" ]]; then
