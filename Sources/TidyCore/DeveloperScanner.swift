@@ -126,6 +126,9 @@ public enum DeveloperScanner {
         var artifacts: [ArtifactCandidate] = []
         /// The size of every build folder found, and of every worktree the walk passed through when it was asked to
         /// measure them. Keyed by file identity, because git and the walk can spell one folder's path differently.
+        /// Package managers clone one copy of a package into many projects, so a cloned file's space is split
+        /// evenly between its copies. One with a copy outside the walk, such as in pnpm's store, counts for
+        /// nothing, because removing the folder leaves that copy holding the space.
         var sizes: [FileID: Int64] = [:]
 
         func size(of folder: URL) -> Int64 {
@@ -143,12 +146,21 @@ public enum DeveloperScanner {
             /// True for the build folder or worktree itself, whose size is kept.
             var isKept = false
             var files = 0
+            /// The build folders and worktrees this folder is in, the folder itself last when it is one.
+            var keptFolders: [KeptFolder] = []
+            var clones: [CloneLedger.Clone] = []
+        }
+        final class KeptFolder: Sendable {
+            let clones = Mutex([CloneLedger.Clone]())
         }
         let found = Mutex(Survey())
+        let kept = Mutex([FileID: (size: Int64, folder: KeptFolder)]())
+        let ledger = CloneLedger()
         let enter: (ParallelWalk<Folder>.Node, String) -> Folder? = { parent, name in
-            guard parent.folder.isSearched else { return Folder(isSearched: false, isMeasured: true) }
+            let around = parent.folder.keptFolders
+            guard parent.folder.isSearched else { return Folder(isSearched: false, isMeasured: true, keptFolders: around) }
             // A folder the search stays out of is still read when it counts towards a worktree's size.
-            let unsearched = parent.folder.isMeasured ? Folder(isSearched: false, isMeasured: true) : nil
+            let unsearched = parent.folder.isMeasured ? Folder(isSearched: false, isMeasured: true, keptFolders: around) : nil
             let path = parent.path + "/" + name
             if name == ".git" {
                 let records = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path).appending(path: "worktrees"), includingPropertiesForKeys: nil)) ?? []
@@ -160,33 +172,45 @@ public enum DeveloperScanner {
                 let project = folder.deletingLastPathComponent()
                 if let marker = rule.markers.first(where: { FileManager.default.fileExists(atPath: project.appending(path: $0).path) }) {
                     found.withLock { $0.artifacts.append(ArtifactCandidate(groupID: rule.groupID, folder: folder, project: project, marker: marker, pins: rule.pins)) }
-                    return Folder(isSearched: false, isMeasured: true, isKept: true)
+                    return Folder(isSearched: false, isMeasured: true, isKept: true, keptFolders: around + [KeptFolder()])
                 }
             }
             // Hidden folders and dependency folders without a project file beside them hold nothing Tidy cleans.
             if name.hasPrefix(".") || name == "node_modules" { return unsearched }
-            return Folder(isMeasured: parent.folder.isMeasured)
+            return Folder(isMeasured: parent.folder.isMeasured, keptFolders: around)
         }
         for root in existingRoots(locations) {
             let walk = ParallelWalk(enter: enter)
-            walk.file = { node, name, _ in
+            walk.file = { node, file in
+                if let clone = file.clone { node.folder.clones.append(clone) }
                 guard node.folder.isSearched else { return }
                 node.folder.files += 1
-                guard strcmp(name, ".git") == 0, let admin = adminDir(forWorktreeGitFile: URL(fileURLWithPath: node.path + "/.git")) else { return }
+                guard strcmp(file.name, ".git") == 0, let admin = adminDir(forWorktreeGitFile: URL(fileURLWithPath: node.path + "/.git")) else { return }
                 found.withLock { _ = $0.worktreeAdminDirs.insert(admin.resolvingSymlinksInPath().path) }
                 if measuresWorktrees {
                     node.folder.isMeasured = true
                     node.folder.isKept = true
+                    node.folder.keptFolders.append(KeptFolder())
                 }
             }
             walk.leave = { node in
                 if node.folder.isSearched { reporter.visited(node.folder.files, in: node.path) }
-                guard node.folder.isKept, let id = FileID(path: node.path) else { return }
-                found.withLock { $0.sizes[id] = node.size }
+                let clones = node.folder.clones
+                if !clones.isEmpty {
+                    ledger.record(clones)
+                    for folder in node.folder.keptFolders { folder.clones.withLock { $0 += clones } }
+                }
+                guard node.folder.isKept, let id = FileID(path: node.path), let folder = node.folder.keptFolders.last else { return }
+                kept.withLock { $0[id] = (node.size, folder) }
             }
             _ = walk.run(root.path, Folder())
         }
-        return found.withLock { $0 }
+        // A clone's copies can sit under different roots, so sizes are settled once every root is read.
+        var survey = found.withLock { $0 }
+        for (id, measured) in kept.withLock({ $0 }) {
+            survey.sizes[id] = measured.size - ledger.overcount(measured.folder.clones.withLock { $0 }, whenRemoved: true)
+        }
+        return survey
     }
 
     static func concurrentCompactMap<Input: Sendable, Output: Sendable>(_ inputs: [Input], _ transform: @escaping @Sendable (Input) -> Output?) async -> [Output] {

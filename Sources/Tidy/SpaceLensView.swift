@@ -10,6 +10,8 @@ final class SpaceLensModel {
     private(set) var isScanning = false
     private(set) var progress = ScanReporter.Snapshot()
     private(set) var revision = 0
+    /// For a map of the whole disk, the space in use that the map doesn't show.
+    private(set) var hiddenBytes: Int64?
     var lastError: String?
     private var scanTask: Task<Void, Never>?
 
@@ -24,6 +26,7 @@ final class SpaceLensModel {
                 await SpaceLens.map(url, reporter: reporter)
             }
             guard !Task.isCancelled else { return }
+            hiddenBytes = url.path == "/" ? SpaceLens.usedOnStartupDisk().map { max(0, $0 - map.size) } : nil
             root = map
             trail = [map]
             isScanning = false
@@ -57,6 +60,11 @@ final class SpaceLensModel {
     }
 }
 
+private extension FileNode {
+    /// The disk's top folder has no name, so it goes by the disk's.
+    var label: String { url.path == "/" ? FileManager.default.displayName(atPath: "/") : name }
+}
+
 /// One arc in the sunburst.
 private struct Segment: Identifiable {
     let node: FileNode
@@ -88,9 +96,11 @@ struct SpaceLensView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task {
-            if model.autoScan, lens.root == nil, !lens.isScanning { lens.scan(model.locations.home) }
+            if model.autoScan, lens.root == nil, !lens.isScanning { lens.scan(model.locations.isRealHome ? wholeDisk : model.locations.home) }
         }
     }
+
+    private var wholeDisk: URL { URL(fileURLWithPath: "/") }
 
     private var start: some View {
         VStack(spacing: 28) {
@@ -104,10 +114,20 @@ struct SpaceLensView: View {
                 Text(Module.spaceLens.blurb).font(.title3).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
-                Button("Map my home folder") { lens.scan(model.locations.home) }
-                    .buttonStyle(.glassProminent)
-                    .tint(palette.end)
-                    .controlSize(.extraLarge)
+                if model.locations.isRealHome {
+                    Button("Map the whole disk") { lens.scan(wholeDisk) }
+                        .buttonStyle(.glassProminent)
+                        .tint(palette.end)
+                        .controlSize(.extraLarge)
+                    Button("Map my home folder") { lens.scan(model.locations.home) }
+                        .buttonStyle(.glass)
+                        .controlSize(.extraLarge)
+                } else {
+                    Button("Map my home folder") { lens.scan(model.locations.home) }
+                        .buttonStyle(.glassProminent)
+                        .tint(palette.end)
+                        .controlSize(.extraLarge)
+                }
                 Button("Choose a folder…") { chooseFolder() }
                     .buttonStyle(.glass)
                     .controlSize(.extraLarge)
@@ -166,7 +186,7 @@ struct SpaceLensView: View {
                 HStack(spacing: 4) {
                     ForEach(Array(lens.trail.enumerated()), id: \.element.id) { index, node in
                         if index > 0 { Image(systemName: "chevron.compact.right").foregroundStyle(.tertiary) }
-                        Button(index == 0 ? node.url.path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~") : node.name) {
+                        Button(index > 0 ? node.name : node.url.path == "/" ? node.label : node.url.path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~")) {
                             lens.goUp(to: index)
                         }
                         .buttonStyle(.borderless)
@@ -234,7 +254,7 @@ private struct Sunburst: View {
                         let shown = hovered ?? focus
                         VStack(spacing: 2) {
                             BigBytes(bytes: shown.size, size: hole * 0.32)
-                            Text(shown.name)
+                            Text(shown.label)
                                 .font(.system(size: max(10, hole * 0.11), weight: .medium))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.center)
@@ -304,7 +324,7 @@ private struct ChildList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(focus.name).font(.title3.weight(.semibold)).lineLimit(1)
+                Text(focus.label).font(.title3.weight(.semibold)).lineLimit(1)
                 Text("\(Bytes.string(focus.size)) in \(focus.children.count) items shown").font(.callout).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14)
@@ -324,6 +344,18 @@ private struct ChildList: View {
                         .font(.callout)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
+                    }
+                    if let hidden = model.spaceLens.hiddenBytes, hidden > 0, focus === model.spaceLens.root {
+                        HStack {
+                            Image(systemName: "lock").frame(width: 24).foregroundStyle(.secondary)
+                            Text("macOS volumes and unreadable folders").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(Bytes.string(hidden)).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .font(.callout)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .help("In use on the disk but not in this map: swap, recovery and startup volumes, snapshots, and folders macOS doesn't let Tidy read.")
                     }
                 }
                 .padding(.horizontal, 6)

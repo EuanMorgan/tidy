@@ -30,3 +30,9 @@ Tidy is a simple way to keep up with a Mac's health and storage. These decisions
 20. Routine cleans send no notification. The panel shows a line such as "Cleaned 4.2 GB this morning". A notification goes out only when free space is under 20 GB after a clean, memory pressure is red for 5 minutes, or the CPU is over 95°C for 5 minutes.
 21. `-TidyAutoScan YES` and a fixture home (`-TidyHome`) also switch the scheduled clean off, so screenshot and test runs never clean the real home folder on their own. `-TidyBackground YES` is what the login agent passes, and it opens no window.
 22. The heat alert uses macOS's own thermal state, not a temperature. On this M4 the CPU sensor reads 90 to 110°C under ordinary load, so a 95°C rule would fire during every long build. Tidy notifies when macOS reports "serious" or worse, which means it is slowing the chip, for 5 minutes.
+
+## Round three: true sizes and the whole disk
+
+23. Sizes count a cloned file once. pnpm and other tools put the same package in many projects as copy-on-write clones, which each report their full size while holding one set of blocks. A scan splits a cloned file's space evenly between the copies it saw. In the Developer module a file with a copy the scan never saw counts for nothing, because removing the folder leaves that copy holding the space. An edited clone still counts in full, since macOS reports how much of it is shared only at a cost that nearly doubles scan time.
+24. Space Lens maps the whole disk by default, with the home folder and any chosen folder as the other choices. The map of the disk ends with one line for what is in use but not in it: macOS's swap, recovery and startup volumes, snapshots, and folders macOS doesn't let Tidy read.
+25. Deleting a folder runs on eight threads and the cleaning screen counts items as they go. Worktrees still go one at a time through `git worktree remove`, which does its own checks.

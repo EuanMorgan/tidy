@@ -35,6 +35,8 @@ final class CleanupSession {
     let kind: CleanupKind
     private(set) var phase: Phase = .idle
     private(set) var progress = ScanReporter.Snapshot()
+    /// How many items the clean under way has to remove. `progress.filesVisited` counts the ones done.
+    private(set) var cleaningTotal = 0
     var selection: Set<URL> = []
     private var scanTask: Task<Void, Never>?
 
@@ -79,14 +81,21 @@ final class CleanupSession {
     func clean(_ locations: Locations) {
         let chosen = selection
         let groups = groups
+        cleaningTotal = Disposer.itemCount(groups, selection: chosen)
+        progress = .init()
         withAnimation(.smooth) { phase = .cleaning }
         Task {
-            let report = await Task.detached(priority: .userInitiated) {
-                Disposer(locations: locations).clean(groups, selection: chosen)
-            }.value
+            let report = await runScan(onProgress: { self.progress = $0 }) { reporter in
+                Disposer(locations: locations).clean(groups, selection: chosen, reporter: reporter)
+            }
             selection = []
             withAnimation(.smooth) { phase = .done(report) }
         }
+    }
+
+    var cleaningDetail: String {
+        guard cleaningTotal > 1 else { return "Removing the items you ticked." }
+        return "Removed \(progress.filesVisited) of \(cleaningTotal) items, \(Bytes.string(progress.bytesFound)) so far."
     }
 
     func toggle(_ group: CleanupGroup) {

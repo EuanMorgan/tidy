@@ -155,7 +155,7 @@ private struct TidyUpCard: View {
         case .idle: "Checks caches, logs, old build folders and the Trash in one go."
         case .scanning: session.progress.currentPath
         case .review(let groups): groups.isEmpty ? "Nothing to clean right now." : "Caches, logs, old build folders and the Trash. Tidy ticks only what is safe to remove."
-        case .cleaning: "Removing the items you ticked."
+        case .cleaning: session.cleaningDetail
         case .done(let report): "Freed \(Bytes.string(report.freedBytes)).\(report.failures.isEmpty ? "" : " \(report.failures.count) items couldn't be removed.")"
         }
     }

@@ -27,10 +27,27 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
             self.newest = newest
             self.folder = folder
         }
+
+        /// The path of an entry in this folder. The disk's top folder already ends in a slash.
+        func path(of name: String) -> String {
+            path == "/" ? "/" + name : path + "/" + name
+        }
     }
 
-    /// Called for each entry that isn't a folder, with its name and allocated size.
-    var file: (Node, UnsafePointer<CChar>, Int64) -> Void = { _, _, _ in }
+    /// An entry that isn't a folder.
+    struct File {
+        let name: UnsafePointer<CChar>
+        let allocated: Int64
+        /// The same number for every clone of one file. An edited clone gets a new one.
+        let cloneID: UInt64
+        /// How many files on the volume are unedited clones of this one, itself included. They all hold one set of blocks.
+        let copies: Int
+
+        var clone: CloneLedger.Clone? { copies > 1 ? .init(id: cloneID, bytes: allocated, copies: copies) : nil }
+    }
+
+    /// Called for each entry that isn't a folder.
+    var file: (Node, File) -> Void = { _, _ in }
     /// Called for each subfolder once its parent's files have all been seen. Returning nil leaves the subfolder
     /// unread and out of its parent's size.
     private let enter: (Node, String) -> Folder?
@@ -76,7 +93,7 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
             list(node, buffer, &subfolders)
             let children = subfolders.compactMap { subfolder in
                 enter(node, subfolder.name).map {
-                    Node(path: node.path + "/" + subfolder.name, parent: node, size: subfolder.size, newest: subfolder.modified, folder: $0)
+                    Node(path: node.path(of: subfolder.name), parent: node, size: subfolder.size, newest: subfolder.modified, folder: $0)
                 }
             }
             lock.lock()
@@ -149,6 +166,9 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
             | attrgroup_t(ATTR_CMN_OBJTYPE) | attrgroup_t(ATTR_CMN_MODTIME)
         request.dirattr = attrgroup_t(ATTR_DIR_MOUNTSTATUS) | attrgroup_t(ATTR_DIR_ALLOCSIZE)
         request.fileattr = attrgroup_t(ATTR_FILE_ALLOCSIZE)
+        // With FSOPT_ATTR_CMN_EXTENDED the fork group carries these two instead of fork attributes. They cost
+        // nothing to read, where ATTR_CMNEXT_PRIVATESIZE nearly doubles the time a walk takes.
+        request.forkattr = attrgroup_t(ATTR_CMNEXT_CLONEID) | attrgroup_t(ATTR_CMNEXT_CLONE_REFCNT)
 
         var size: Int64 = 0
         var newest = node.newest
@@ -158,7 +178,7 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
         }
         while !stopped.load(ordering: .relaxed) {
             if Task.isCancelled { stopped.store(true, ordering: .relaxed) }
-            let count = getattrlistbulk(descriptor, &request, buffer, Self.bufferSize, 0)
+            let count = getattrlistbulk(descriptor, &request, buffer, Self.bufferSize, UInt64(FSOPT_ATTR_CMN_EXTENDED))
             guard count > 0 else { return }
             var entry = UnsafeRawPointer(buffer)
             for _ in 0..<count {
@@ -187,7 +207,7 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
                     if isMountPoint {
                         // Another volume is mounted here. Like fts, count that volume's top folder and stay out of it.
                         var info = stat()
-                        guard lstat(node.path + "/" + String(cString: name), &info) == 0 else { continue }
+                        guard lstat(node.path(of: String(cString: name)), &info) == 0 else { continue }
                         size += Int64(info.st_blocks) * 512
                         newest = max(newest, Self.seconds(info.st_mtimespec))
                     } else {
@@ -195,9 +215,11 @@ final class ParallelWalk<Folder>: @unchecked Sendable {
                     }
                 } else {
                     let allocated = has(ATTR_FILE_ALLOCSIZE, in: returned.fileattr) ? read(off_t.self) : 0
+                    let cloneID = has(ATTR_CMNEXT_CLONEID, in: returned.forkattr) ? read(UInt64.self) : 0
+                    let copies = has(ATTR_CMNEXT_CLONE_REFCNT, in: returned.forkattr) ? Int(read(UInt32.self)) : 1
                     size += allocated
                     newest = max(newest, modified)
-                    file(node, name, allocated)
+                    file(node, File(name: name, allocated: allocated, cloneID: cloneID, copies: copies))
                 }
             }
         }

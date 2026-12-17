@@ -39,20 +39,25 @@ public struct Disposer: Sendable {
     }
 
     /// Removes the ticked items group by group. An item inside a removed folder goes with it, and one inside a folder
-    /// that failed is reported instead of being removed on its own.
-    public func clean(_ groups: [CleanupGroup], selection: Set<URL>) -> DisposalReport {
-        Self.oneAtATime.withLock { _ in cleanNow(groups, selection: selection) }
+    /// that failed is reported instead of being removed on its own. The reporter counts items as they finish.
+    public func clean(_ groups: [CleanupGroup], selection: Set<URL>, reporter: ScanReporter? = nil) -> DisposalReport {
+        Self.oneAtATime.withLock { _ in cleanNow(groups, selection: selection, reporter: reporter) }
+    }
+
+    /// How many items `clean` will work through, for showing progress against.
+    public static func itemCount(_ groups: [CleanupGroup], selection: Set<URL>) -> Int {
+        groups.flatMap { $0.itemsToRemove(selection) }.outermost().count
     }
 
     /// The scheduled clean and a Tidy up click can land together. Running them in turn means the second one finds
     /// what the first removed already gone.
     private static let oneAtATime = Mutex(())
 
-    private func cleanNow(_ groups: [CleanupGroup], selection: Set<URL>) -> DisposalReport {
+    private func cleanNow(_ groups: [CleanupGroup], selection: Set<URL>, reporter: ScanReporter?) -> DisposalReport {
         let ticked = groups.flatMap { $0.itemsToRemove(selection) }
         let outermost = Set(ticked.outermost().map(\.url))
         var report = groups.reduce(into: DisposalReport()) { report, group in
-            report.merge(dispose(group.itemsToRemove(selection).filter { outermost.contains($0.url) }, as: group.disposal))
+            report.merge(dispose(group.itemsToRemove(selection).filter { outermost.contains($0.url) }, as: group.disposal, reporter: reporter))
         }
         let failedFolders = report.failures.map { $0.url.path + "/" }
         for item in ticked where !outermost.contains(item.url) && failedFolders.contains(where: item.url.path.hasPrefix) {
@@ -61,10 +66,15 @@ public struct Disposer: Sendable {
         return report
     }
 
-    public func dispose(_ items: [CleanupItem], as disposal: Disposal) -> DisposalReport {
+    public func dispose(_ items: [CleanupItem], as disposal: Disposal, reporter: ScanReporter? = nil) -> DisposalReport {
         var report = DisposalReport()
         let policy = SafetyPolicy(locations: locations)
         for item in items {
+            let before = report.freedBytes + report.trashedBytes
+            defer {
+                reporter?.visited(1, in: item.name)
+                reporter?.found(report.freedBytes + report.trashedBytes - before)
+            }
             var status = stat()
             guard lstat(item.url.path, &status) == 0 else { continue }
             if let refusal = policy.refusal(for: item.url) {
@@ -74,7 +84,7 @@ public struct Disposer: Sendable {
             do {
                 switch disposal {
                 case .delete:
-                    try FileManager.default.removeItem(at: item.url)
+                    try Self.delete(item.url)
                     report.freedBytes += item.size
                 case .moveToTrash:
                     try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
@@ -104,6 +114,22 @@ public struct Disposer: Sendable {
             }
         }
         return report
+    }
+
+    /// Deletes a folder on several threads, which is between two and three times as fast as one for a folder of many small
+    /// files such as node_modules. Like the walk it uses, it removes a link and never what the link points at.
+    static func delete(_ url: URL) throws {
+        let walk = ParallelWalk<[String]> { _, _ in [] }
+        // Entries go once their folder is fully listed, since removing them mid-listing can make it skip some.
+        walk.file = { node, file in node.folder.append(node.path(of: String(cString: file.name))) }
+        walk.leave = { node in
+            for path in node.folder { unlink(path) }
+            rmdir(node.path)
+        }
+        _ = walk.run(url.path, [])
+        // Whatever is left gets the plain removal, which also gives the reason when something can't go.
+        var status = stat()
+        if lstat(url.path, &status) == 0 { try FileManager.default.removeItem(at: url) }
     }
 
     /// Checks the worktree again right before removing it, since it may have changed since the scan.

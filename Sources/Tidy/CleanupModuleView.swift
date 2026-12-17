@@ -22,7 +22,7 @@ struct CleanupModuleView: View {
                 ReviewList(module: module, session: session, groups: groups)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             case .cleaning:
-                CleaningHero(module: module)
+                CleaningHero(module: module, session: session)
                     .transition(.opacity)
             case .done(let report):
                 DoneHero(module: module, session: session, report: report)
@@ -113,6 +113,7 @@ private struct ScanningHero: View {
 
 private struct CleaningHero: View {
     let module: Module
+    let session: CleanupSession
 
     var body: some View {
         VStack(spacing: 28) {
@@ -122,8 +123,14 @@ private struct CleaningHero: View {
                     .foregroundStyle(module.palette.gradient)
                     .symbolEffect(.pulse)
             }
-            Text("Cleaning…")
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
+            VStack(spacing: 8) {
+                Text("Cleaning…")
+                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                Text(session.cleaningDetail)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
         }
     }
 }

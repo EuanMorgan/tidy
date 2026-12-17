@@ -20,6 +20,13 @@ final class FixtureHome {
         try Data(repeating: fill, count: bytes).write(to: url)
         return url
     }
+
+    /// A copy-on-write clone, which holds the same blocks on disk as the file it was made from.
+    func clone(_ from: String, to path: String) throws {
+        let url = root.appending(path: path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard clonefile(root.appending(path: from).path, url.path, 0) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    }
 }
 
 @Suite struct SafetyPolicyTests {
@@ -143,6 +150,18 @@ final class FixtureHome {
 }
 
 @Suite struct SpaceLensTests {
+    @Test func aFileAndItsCloneTakeTheSpaceOfOneFile() async throws {
+        let home = try FixtureHome()
+        try home.file("first/video.mov", bytes: 2 * 1_048_576)
+        try home.clone("first/video.mov", to: "second/video.mov")
+
+        let map = await SpaceLens.map(home.root, reporter: ScanReporter())
+
+        #expect(map.size == 2 * 1_048_576)
+        #expect(map.children.map(\.name) == ["first", "second"])
+        #expect(map.children.map(\.size) == [1_048_576, 1_048_576])
+    }
+
     @Test func anUnreadableFolderDoesNotBreakTheMap() async throws {
         let home = try FixtureHome()
         try home.file("Movies/big.mov", bytes: 2 * 1_048_576)
@@ -304,6 +323,55 @@ final class FixtureHome {
         #expect(report.removed == [cacheFolder])
         #expect(report.failures.map(\.url) == [library])
         #expect(report.freedBytes == 8192)
+    }
+}
+
+@Suite struct CloneSizeTests {
+    @Test func clonedPackagesAreSplitBetweenProjectsAndCountForNothingWhenACopyElsewhereKeepsTheSpace() async throws {
+        let home = try FixtureHome()
+        for project in ["one", "two", "three"] { try home.file("Dev/\(project)/package.json", bytes: 10) }
+        try home.file("Dev/one/node_modules/pkg/index.js", bytes: 1_048_576)
+        try home.clone("Dev/one/node_modules/pkg/index.js", to: "Dev/two/node_modules/pkg/index.js")
+        try home.file("Documents/vendor/blob", bytes: 1_048_576)
+        try home.clone("Documents/vendor/blob", to: "Dev/three/node_modules/pkg/index.js")
+        try home.file("Dev/three/node_modules/pkg/built.js", bytes: 4096)
+
+        let groups = await DeveloperScanner.scan(home.locations, reporter: ScanReporter())
+        let sizes = Dictionary(uniqueKeysWithValues: groups.flatMap(\.items).map { ($0.name, $0.size) })
+
+        // One megabyte shared by two projects is half each. The copy in Documents outlives three's, leaving only built.js.
+        let expected: [String: Int64] = ["one/node_modules": 524_288, "two/node_modules": 524_288, "three/node_modules": 4096]
+        #expect(sizes == expected)
+    }
+}
+
+@Suite struct DeletionTests {
+    @Test func deletingAFolderRemovesALinkInsideItButNotWhatTheLinkPointsAt() throws {
+        let home = try FixtureHome()
+        let kept = try home.file("Documents/thesis/draft.txt")
+        let cache = try home.file("Library/Caches/com.acme.app/a/b/data.bin").deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        try FileManager.default.createSymbolicLink(at: cache.appending(path: "a/shortcut"), withDestinationURL: kept.deletingLastPathComponent())
+
+        let report = Disposer(locations: home.locations).dispose([CleanupItem(url: cache, size: 4096, isRecommended: true)], as: .delete)
+
+        #expect(report.removed == [cache])
+        #expect(!FileManager.default.fileExists(atPath: cache.path))
+        #expect(FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    @Test func progressCountsEveryItemAndTheBytesOfTheOnesRemoved() throws {
+        let home = try FixtureHome()
+        let items = [
+            CleanupItem(url: try home.file("Library/Caches/one/data.bin").deletingLastPathComponent(), size: 10, isRecommended: true),
+            CleanupItem(url: home.root.appending(path: "Library/Caches/already-gone"), size: 500, isRecommended: true),
+            CleanupItem(url: try home.file("Library/Caches/two/data.bin").deletingLastPathComponent(), size: 20, isRecommended: true),
+        ]
+        let reporter = ScanReporter()
+
+        _ = Disposer(locations: home.locations).dispose(items, as: .delete, reporter: reporter)
+
+        #expect(reporter.snapshot.filesVisited == 3)
+        #expect(reporter.snapshot.bytesFound == 30)
     }
 }
 
