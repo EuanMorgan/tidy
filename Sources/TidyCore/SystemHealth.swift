@@ -290,12 +290,15 @@ struct CounterDeltas<Key: Hashable> {
 }
 
 public enum FullDiskAccess {
-    /// macOS has no API to ask. Reading the privacy database is the standard test, because only Full Disk Access allows it.
+    /// macOS has no API to ask, so this tries folders that only Full Disk Access opens. The privacy database in the
+    /// home folder, which is the usual test, doesn't exist on macOS 27.
     public static var isGranted: Bool {
-        let path = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/com.apple.TCC/TCC.db").path
-        let descriptor = open(path, O_RDONLY)
-        guard descriptor >= 0 else { return false }
-        close(descriptor)
-        return true
+        let folders = ["/Library/Application Support/com.apple.TCC", FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Safari").path]
+        return folders.contains { folder in
+            let descriptor = open(folder, O_RDONLY | O_DIRECTORY)
+            guard descriptor >= 0 else { return false }
+            close(descriptor)
+            return true
+        }
     }
 }
