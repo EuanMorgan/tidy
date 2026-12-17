@@ -8,7 +8,7 @@ Tidy is a simple way to keep up with a Mac's health and storage. These decisions
 4. No privileged helper. Tidy works in the user's home folder and asks for Full Disk Access.
 5. No App Sandbox. The app is ad-hoc signed and `scripts/build-app.sh --install` copies it to `/Applications`.
 6. Name is Tidy. Two looks ship as a setting so the user can compare them: Midnight (always dark, deep ink with a glow in each module's colour) and System (follows light or dark mode).
-7. Hands-off build. Local git commits at each verified step on `main`, with no remote and no PRs.
+7. Hands-off build. Git commits at each verified step on `main`, with no PRs. The repo is public at github.com/EuanMorgan/tidy.
 
 ## Added during the build
 
